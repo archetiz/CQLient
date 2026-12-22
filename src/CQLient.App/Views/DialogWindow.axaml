@@ -1,0 +1,237 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:CQLient.App.ViewModels" xmlns:exp="using:CQLient.Core.Export" xmlns:sch="using:CQLient.Core.Schema"
+        x:Class="CQLient.App.Views.DialogWindow" x:DataType="vm:DialogVm"
+        Title="{Binding Title}" Width="{Binding Width}" SizeToContent="Height" MaxHeight="760" CanMinimize="False" CanMaximize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Surface}">
+  <Window.Styles>
+    <Style Selector="StackPanel.form"><Setter Property="Spacing" Value="6" /></Style>
+    <Style Selector="StackPanel.form > TextBlock.label"><Setter Property="Margin" Value="0,6,0,0" /></Style>
+    <Style Selector="TextBox.code">
+      <Setter Property="FontFamily" Value="{StaticResource Mono}" /><Setter Property="IsReadOnly" Value="True" />
+      <Setter Property="AcceptsReturn" Value="True" /><Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Background" Value="{DynamicResource AppBackground}" />
+    </Style>
+  </Window.Styles>
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:ConfirmVm">
+      <StackPanel Classes="form">
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        <TextBox Classes="code" Text="{Binding Detail, Mode=OneWay}" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" MaxHeight="220" />
+        <StackPanel Spacing="6" Margin="0,8,0,0" IsVisible="{Binding RequiredText, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <TextBlock Text="Type" VerticalAlignment="Center" />
+            <Border Background="{DynamicResource DangerWash}" CornerRadius="3" Padding="6,1">
+              <TextBlock Text="{Binding RequiredText}" Foreground="{DynamicResource Danger}" FontWeight="Bold" FontFamily="{StaticResource Mono}" />
+            </Border>
+            <TextBlock Text="to confirm:" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBox Name="Typed" Text="{Binding Typed}" />
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:PasswordVm">
+      <StackPanel Classes="form">
+        <TextBlock Text="{Binding Message}" />
+        <TextBox PasswordChar="•" Text="{Binding Password}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:ValueVm">
+      <TextBox Classes="code" Text="{Binding Text, Mode=OneWay}" MinHeight="120" MaxHeight="520" />
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:ReviewVm">
+      <StackPanel Classes="form">
+        <TextBlock TextWrapping="Wrap" Text="These statements will run in order, stopping at the first error. Inserts and updates overwrite existing rows with the same key." />
+        <TextBox Classes="code" Text="{Binding Text, Mode=OneWay}" MinHeight="120" MaxHeight="460" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:ConnectionDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Name" />
+        <TextBox Text="{Binding Name}" PlaceholderText="Same as the host if left empty" />
+        <TextBlock Classes="label" Text="Hosts (host:port, separated by commas)" />
+        <TextBox Name="Hosts" Text="{Binding Hosts}" />
+        <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,6,Auto" Margin="0,6,0,0">
+          <TextBlock Classes="label" Text="User name (empty for none)" />
+          <TextBox Grid.Row="2" Text="{Binding Username}" />
+          <TextBlock Classes="label" Grid.Column="2" Text="Password" />
+          <TextBox Grid.Row="2" Grid.Column="2" PasswordChar="•" Text="{Binding Password}" />
+        </Grid>
+        <CheckBox Content="Save password, encrypted for this Windows account" IsChecked="{Binding SavePassword}" IsVisible="{Binding CanSavePassword}" />
+        <TextBlock Classes="muted" Text="You will be asked for the password on each connection." IsVisible="{Binding !CanSavePassword}" />
+        <TextBlock Classes="label" Text="Local data centre (empty to detect)" />
+        <TextBox Text="{Binding LocalDatacenter}" />
+        <CheckBox Content="Use TLS" IsChecked="{Binding UseTls}" />
+        <CheckBox Content="Accept any certificate (unsafe: only for testing)" IsChecked="{Binding TrustAnyCertificate}" IsVisible="{Binding UseTls}" Margin="24,0,0,0" />
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+          <Button Content="Test connection" Command="{Binding TestCommand}" VerticalAlignment="Top" />
+          <TextBlock Text="{Binding TestResult}" TextWrapping="Wrap" MaxWidth="340" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:KeyspaceDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Name" />
+        <TextBox Text="{Binding Name}" IsEnabled="{Binding IsNew}" />
+        <TextBlock Classes="label" Text="Replication" />
+        <RadioButton GroupName="r" Content="Per data centre (NetworkTopologyStrategy)" IsChecked="{Binding !IsSimple}" />
+        <ItemsControl ItemsSource="{Binding Datacenters}" IsVisible="{Binding !IsSimple}" Margin="26,0,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ReplicationRow">
+              <Grid ColumnDefinitions="200,80,*" Margin="0,2">
+                <TextBlock Text="{Binding Datacenter}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Text="{Binding Factor}" />
+                <TextBlock Classes="label" Grid.Column="2" Text="copies" Margin="8,0" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <RadioButton GroupName="r" Content="Simple (single data centre, development only)" IsChecked="{Binding IsSimple}" />
+        <TextBox Text="{Binding SimpleFactor}" Width="80" HorizontalAlignment="Left" Margin="26,0,0,0" IsVisible="{Binding IsSimple}" />
+        <CheckBox Content="Durable writes" IsChecked="{Binding DurableWrites}" />
+        <StackPanel IsVisible="{Binding ShowTablets}" Spacing="6">
+          <TextBlock Classes="label" Text="Tablets" />
+          <ComboBox ItemsSource="{Binding TabletModes}" SelectedItem="{Binding Tablets}" MinWidth="160">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="sch:TabletMode"><TextBlock Text="{Binding Converter={x:Static vm:Labels.Tablets}}" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+          <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="On some ScyllaDB versions, keyspaces with tablets cannot have counters, materialized views or secondary indexes. Choose Disabled if you need them. This cannot be changed later." />
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:TableDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Table name" />
+        <TextBox Text="{Binding Name}" />
+        <TextBlock Classes="label" Text="Columns (key columns apply in the order listed)" />
+        <ScrollViewer MaxHeight="230">
+          <ItemsControl ItemsSource="{Binding Columns}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ColumnDraft">
+                <Grid ColumnDefinitions="*,6,190,6,150,6,Auto,Auto" Margin="0,2,12,2">
+                  <TextBox Text="{Binding Name}" PlaceholderText="Column name" />
+                  <AutoCompleteBox Grid.Column="2" Text="{Binding Type}" FilterMode="Contains" MinimumPrefixLength="0"
+                                   ItemsSource="{Binding $parent[ItemsControl].((vm:TableDialogVm)DataContext).Types}" />
+                  <ComboBox Grid.Column="4" ItemsSource="{x:Static vm:ColumnDraft.Roles}" SelectedItem="{Binding Role}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ColumnRole"><TextBlock Text="{Binding Converter={x:Static vm:Labels.DraftRole}}" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="6" Classes="flat" Content="↑" ToolTip.Tip="Move up"
+                          Command="{Binding $parent[ItemsControl].((vm:TableDialogVm)DataContext).MoveUpCommand}" CommandParameter="{Binding}" />
+                  <Button Grid.Column="7" Classes="flat" Content="✕" ToolTip.Tip="Remove column"
+                          Command="{Binding $parent[ItemsControl].((vm:TableDialogVm)DataContext).RemoveColumnCommand}" CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <Button Content="Add column" Command="{Binding AddColumnCommand}" />
+        <Grid ColumnDefinitions="*,12,160" RowDefinitions="Auto,6,Auto" Margin="0,6,0,0">
+          <TextBlock Classes="label" Text="Comment" />
+          <TextBox Grid.Row="2" Text="{Binding Comment}" />
+          <TextBlock Classes="label" Grid.Column="2" Text="Default TTL (seconds)" />
+          <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding Ttl}" PlaceholderText="none" />
+        </Grid>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:TypeDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Type name" />
+        <TextBox Text="{Binding Name}" />
+        <TextBlock Classes="label" Text="Fields" />
+        <ItemsControl ItemsSource="{Binding Fields}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ColumnDraft">
+              <Grid ColumnDefinitions="*,6,190,6,Auto" Margin="0,2">
+                <TextBox Text="{Binding Name}" PlaceholderText="Field name" />
+                <AutoCompleteBox Grid.Column="2" Text="{Binding Type}" FilterMode="Contains" MinimumPrefixLength="0"
+                                 ItemsSource="{Binding $parent[ItemsControl].((vm:TypeDialogVm)DataContext).Types}" />
+                <Button Grid.Column="4" Classes="flat" Content="✕" ToolTip.Tip="Remove field"
+                        Command="{Binding $parent[ItemsControl].((vm:TypeDialogVm)DataContext).RemoveFieldCommand}" CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Add field" Command="{Binding AddFieldCommand}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:AddColumnVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Column name" />
+        <TextBox Text="{Binding Name}" />
+        <TextBlock Classes="label" Text="Type" />
+        <AutoCompleteBox Text="{Binding Type}" ItemsSource="{Binding Types}" FilterMode="Contains" MinimumPrefixLength="0" />
+        <CheckBox Content="Static (one value shared by the whole partition)" IsChecked="{Binding IsStatic}" IsVisible="{Binding CanBeStatic}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:RenameColumnVm">
+      <StackPanel Classes="form"><TextBlock Classes="label" Text="New name" /><TextBox Text="{Binding Name}" /></StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:TableOptionsVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Comment" />
+        <TextBox Text="{Binding Comment}" />
+        <TextBlock Classes="label" Text="Default TTL in seconds (0 for none)" />
+        <TextBox Text="{Binding Ttl}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:IndexDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Column" />
+        <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name}" />
+        <TextBlock Classes="label" Text="What to index" />
+        <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}" HorizontalAlignment="Stretch" />
+        <TextBlock Classes="label" Text="Index name (empty to generate one)" />
+        <TextBox Text="{Binding Name}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:ExportVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Rows" />
+        <RadioButton GroupName="s" Content="All matching rows, read from the server" IsChecked="{Binding AllRows}" IsEnabled="{Binding CanExportAll}" />
+        <RadioButton GroupName="s" Content="{Binding LoadedLabel}" IsChecked="{Binding !AllRows}" />
+        <TextBlock Classes="label" Text="Format" />
+        <ComboBox ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" MinWidth="160">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="exp:ExportFormat"><TextBlock Text="{Binding Converter={x:Static vm:Labels.Format}}" /></DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <StackPanel IsVisible="{Binding IsCsv}" Spacing="6">
+          <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,6,Auto" Margin="0,6,0,0">
+            <TextBlock Classes="label" Text="Separator" />
+            <ComboBox Grid.Row="2" ItemsSource="{Binding Delimiters}" SelectedItem="{Binding Delimiter}" HorizontalAlignment="Stretch" />
+            <TextBlock Classes="label" Grid.Column="2" Text="Write null as" />
+            <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding NullText}" PlaceholderText="(empty)" />
+          </Grid>
+          <CheckBox Content="First line contains column names" IsChecked="{Binding Header}" />
+        </StackPanel>
+        <TextBlock Text="{Binding Progress}" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid RowDefinitions="*,Auto,Auto,Auto" Margin="18">
+    <ScrollViewer><ContentControl Content="{Binding}" Name="Body" /></ScrollViewer>
+    <StackPanel Grid.Row="1" IsVisible="{Binding HasPreview}" Margin="0,12,0,0" Spacing="6">
+      <TextBlock Classes="label" Text="CQL to run" />
+      <TextBox Classes="code" Text="{Binding Preview, Mode=OneWay}" MinHeight="70" MaxHeight="190" PlaceholderText="{Binding Hint}" />
+    </StackPanel>
+    <Border Grid.Row="2" Classes="errorBar" CornerRadius="4" Margin="0,12,0,0" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
+    </Border>
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="0,16,0,0">
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Margin="0,0,16,0" />
+      <Button Grid.Column="1" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" IsCancel="True" Margin="0,0,8,0" />
+      <Button Grid.Column="2" Content="{Binding OkText}" Command="{Binding OkCommand}" Classes="accent" Classes.danger="{Binding IsDanger}" Name="Ok" />
+    </Grid>
+  </Grid>
+</Window>

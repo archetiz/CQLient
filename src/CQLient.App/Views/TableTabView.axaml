@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CQLient.App.ViewModels" xmlns:v="using:CQLient.App.Views" xmlns:s="using:CQLient.Core.Schema"
+             x:Class="CQLient.App.Views.TableTabView" x:DataType="vm:TableTabVm">
+  <DockPanel>
+    <Border Classes="errorBar" DockPanel.Dock="Top" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
+    </Border>
+    <TabControl Name="Sections" Padding="0">
+      <TabItem Header="Data">
+        <DockPanel>
+          <Border Classes="bar" DockPanel.Dock="Top">
+            <StackPanel Spacing="6">
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
+                <Button Classes="accent" Content="Run" Command="{Binding RunCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Run the query below (F5)" />
+                <Button Content="Add filter" Command="{Binding AddFilterCommand}" />
+                <Button Content="Add row" Command="{Binding AddRowCommand}" IsVisible="{Binding IsEditable}" />
+                <Button Content="Delete rows" Command="{Binding DeleteRowsCommand}" IsVisible="{Binding IsEditable}" />
+                <Button Content="Export…" Command="{Binding ExportCommand}" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Classes="label" Text="Limit" />
+                  <NumericUpDown Name="LimitBox" Value="{Binding Limit}" Minimum="1" Maximum="2147483647" FormatString="0" ShowButtonSpinner="False" MinWidth="80" PlaceholderText="none"
+                                 ToolTip.Tip="The most rows the query may return; empty for no limit. Applied when you press Enter or Run." />
+                </StackPanel>
+                <TextBlock Classes="label" Text="{Binding EditNote}" />
+                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasPending}">
+                  <Button Classes="accent" Command="{Binding ReviewCommand}" Content="{Binding PendingCount, StringFormat='Review changes ({0})…'}" />
+                  <Button Content="Discard" Command="{Binding DiscardCommand}" />
+                  <CheckBox Content="Check that rows exist (IF EXISTS)" IsChecked="{Binding UseConditions}" ToolTip.Tip="Adds IF NOT EXISTS to inserts and IF EXISTS to updates and deletes. Slower, but never creates or overwrites a row by accident." />
+                </StackPanel>
+              </WrapPanel>
+              <ItemsControl ItemsSource="{Binding Filters}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FilterVm">
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2">
+                      <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" DisplayMemberBinding="{Binding Name}" MinWidth="150" />
+                      <ComboBox ItemsSource="{x:Static vm:FilterVm.Operators}" SelectedItem="{Binding Operator}" MinWidth="80" />
+                      <TextBox Text="{Binding Value}" Width="260" PlaceholderText="Value" KeyDown="FilterKeyDown" />
+                      <Button Classes="flat" Content="✕" ToolTip.Tip="Remove filter" Command="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).RemoveFilterCommand}" CommandParameter="{Binding}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Content="Apply filters" ToolTip.Tip="Writes these filters into the query and runs it" Command="{Binding ApplyFiltersCommand}" IsVisible="{Binding Filters.Count}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="bar" DockPanel.Dock="Bottom" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
+              <Button Content="‹ Previous" Command="{Binding PreviousCommand}" />
+              <Button Grid.Column="1" Content="Next ›" Command="{Binding NextCommand}" Margin="6,0,12,0" />
+              <TextBlock Grid.Column="2" Classes="label" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="3" Classes="label" Text="{Binding Count}" Margin="8,0" />
+              <Button Grid.Column="4" Content="{Binding CountLabel}" Command="{Binding CountRowsCommand}" ToolTip.Tip="Reads every row the query returns; large tables take a while" />
+              <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0">
+                <TextBlock Classes="label" Text="Rows per page" />
+                <NumericUpDown Name="PageSizeBox" Value="{Binding PageSizeInput}" Minimum="1" Maximum="10000" FormatString="0" ShowButtonSpinner="False" MinWidth="64" ToolTip.Tip="1 to 10,000. Applied when you press Enter or Run." />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Grid RowDefinitions="96,5,*">
+            <Border Background="{DynamicResource Surface}"><v:CqlEditor /></Border>
+            <GridSplitter Grid.Row="1" Background="{DynamicResource Line}" ResizeDirection="Rows" />
+            <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding IsBusy}" MinHeight="5" />
+            <v:ResultGrid Grid.Row="2" Columns="{Binding Columns}" Rows="{Binding Rows}" RowOffset="{Binding RowOffset}" IsEditable="{Binding IsEditable}" />
+          </Grid>
+        </DockPanel>
+      </TabItem>
+      <TabItem Header="Chart"><v:ChartView DataContext="{Binding Chart}" /></TabItem>
+      <TabItem Header="Structure">
+        <DockPanel>
+          <Border Classes="bar" DockPanel.Dock="Top" IsVisible="{Binding CanAlter}">
+            <WrapPanel ItemSpacing="6">
+              <Button Content="Add column…" Command="{Binding AddColumnCommand}" />
+              <Button Content="New index…" Command="{Binding CreateIndexCommand}" />
+              <Button Content="Table options…" Command="{Binding EditOptionsCommand}" />
+            </WrapPanel>
+          </Border>
+          <ScrollViewer Background="{DynamicResource Surface}">
+            <StackPanel Margin="16,12" Spacing="8" MaxWidth="860" HorizontalAlignment="Left">
+              <TextBlock Classes="heading" Text="Columns" />
+              <ItemsControl ItemsSource="{Binding Table.Columns}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="s:ColumnInfo">
+                    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,4">
+                      <Grid ColumnDefinitions="220,260,220,Auto,Auto">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Type}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="2" Classes="label" Text="{Binding Converter={x:Static vm:Labels.Role}}" />
+                        <Button Grid.Column="3" Classes="flat" Content="Rename…" IsVisible="{Binding IsKey}" IsEnabled="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).CanAlter}"
+                                Command="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).RenameColumnCommand}" CommandParameter="{Binding}" />
+                        <Button Grid.Column="4" Classes="flat danger" Content="Drop…" IsVisible="{Binding !IsKey}" IsEnabled="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).CanAlter}"
+                                Command="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).DropColumnCommand}" CommandParameter="{Binding}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="heading" Text="Indexes" Margin="0,16,0,0" />
+              <TextBlock Classes="muted" Text="No indexes" IsVisible="{Binding !Table.Indexes.Count}" />
+              <ItemsControl ItemsSource="{Binding Table.Indexes}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="s:IndexInfo">
+                    <Grid ColumnDefinitions="220,480,Auto">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Target}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Classes="flat danger" Content="Drop…" Command="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).DropIndexCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </TabItem>
+      <TabItem Header="CQL" Name="DdlSection">
+        <DockPanel>
+          <Border Classes="bar" DockPanel.Dock="Top"><Button Content="Copy" Command="{Binding CopyDdlCommand}" /></Border>
+          <TextBox Text="{Binding Ddl, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="{StaticResource Mono}" TextWrapping="Wrap" BorderThickness="0" Padding="14" />
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,57 @@
+using CQLient.Core.Cql;
+
+namespace CQLient.Core.Schema;
+
+public enum ColumnKind { PartitionKey, Clustering, Static, Regular }
+
+public sealed record ColumnInfo(string Name, CqlType Type, ColumnKind Kind, int Position = 0, bool Descending = false)
+{
+    public bool IsKey => Kind is ColumnKind.PartitionKey or ColumnKind.Clustering;
+}
+
+public sealed record TableInfo(string Keyspace, string Name, IReadOnlyList<ColumnInfo> Columns)
+{
+    public string Comment { get; init; } = "";
+    public int DefaultTtl { get; init; }
+    /// <summary>Set only for materialized views.</summary>
+    public string? BaseTable { get; init; }
+    public string WhereClause { get; init; } = "";
+    public IReadOnlyList<IndexInfo> Indexes { get; init; } = [];
+
+    public bool IsView => BaseTable is not null;
+    public bool IsCounter => Columns.Any(c => c.Type.Name == "counter");
+    public bool IsReadOnly => IsView || KeyspaceInfo.IsSystemName(Keyspace);
+    public IEnumerable<ColumnInfo> PartitionKey => Columns.Where(c => c.Kind == ColumnKind.PartitionKey);
+    public IEnumerable<ColumnInfo> ClusteringKey => Columns.Where(c => c.Kind == ColumnKind.Clustering);
+    public IEnumerable<ColumnInfo> KeyColumns => Columns.Where(c => c.IsKey);
+    public string QualifiedName => CqlName.Quote(Keyspace, Name);
+    public ColumnInfo? Column(string name) => Columns.FirstOrDefault(c => c.Name == name);
+}
+
+public sealed record IndexInfo(string Keyspace, string Table, string Name, string Target, string Kind);
+
+public sealed record TypeInfo(string Keyspace, string Name, IReadOnlyList<(string Name, CqlType Type)> Fields);
+
+public sealed record KeyspaceInfo(string Name, IReadOnlyDictionary<string, string> Replication, bool DurableWrites)
+{
+    private static readonly HashSet<string> SystemNames =
+    [
+        "system", "system_auth", "system_distributed", "system_distributed_everywhere", "system_replicated_keys",
+        "system_schema", "system_traces", "system_views", "system_virtual_schema", "system_audit"
+    ];
+
+    public IReadOnlyList<TableInfo> Tables { get; init; } = [];
+    public IReadOnlyList<TableInfo> Views { get; init; } = [];
+    public IReadOnlyList<TypeInfo> Types { get; init; } = [];
+    public IEnumerable<IndexInfo> Indexes => Tables.SelectMany(t => t.Indexes);
+    public bool IsSystem => IsSystemName(Name);
+    public static bool IsSystemName(string name) => SystemNames.Contains(name);
+}
+
+public sealed record SchemaSnapshot(IReadOnlyList<KeyspaceInfo> Keyspaces)
+{
+    public static readonly SchemaSnapshot Empty = new([]);
+    public KeyspaceInfo? Keyspace(string? name) => Keyspaces.FirstOrDefault(k => k.Name == name);
+    public TableInfo? Table(string? keyspace, string table) =>
+        Keyspace(keyspace) is { } ks ? ks.Tables.Concat(ks.Views).FirstOrDefault(t => t.Name == table) : null;
+}

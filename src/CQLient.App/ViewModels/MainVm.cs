@@ -1,0 +1,376 @@
+using System.Collections.ObjectModel;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CQLient.Core.Cql;
+using CQLient.Core.Schema;
+using CQLient.Core.Session;
+using CQLient.Core.Storage;
+
+namespace CQLient.App.ViewModels;
+
+public sealed record NodeAction(string Label, Func<Task> Run, bool IsDanger = false, bool IsEnabled = true)
+{
+    public ICommand Command => new AsyncRelayCommand(Run);
+}
+
+public sealed partial class MainVm : ObservableObject
+{
+    private readonly AppStorage _storage;
+    private readonly ISecretProtector _protector;
+    private readonly HashSet<string> _expanded = [];
+    private readonly List<ConnectionVm> _connections = [];
+    private int _queryCount;
+
+    public MainVm(AppStorage storage, IDialogs dialogs, ISecretProtector protector)
+    {
+        (_storage, Dialogs, _protector) = (storage, dialogs, protector);
+        Settings = storage.LoadSettings();
+        History = new(storage.LoadHistory());
+        foreach (var profile in storage.LoadProfiles()) Track(new ConnectionVm(profile));
+        RebuildTree();
+    }
+
+    public IDialogs Dialogs { get; }
+    public AppSettings Settings { get; private set; }
+    public ObservableCollection<HistoryEntry> History { get; }
+    public ObservableCollection<NodeVm> Tree { get; } = [];
+    public ObservableCollection<TabVm> Tabs { get; } = [];
+    public IReadOnlyList<ConnectionVm> Connections => _connections;
+    public bool HasNoConnections => _connections.Count == 0;
+    public bool HasNoMatches => _connections.Count > 0 && Tree.Count == 0;
+    public bool HasNoTabs => Tabs.Count == 0;
+    [ObservableProperty] private NodeVm? _selectedNode;
+    [ObservableProperty] private TabVm? _selectedTab;
+    [ObservableProperty] private string _filter = "";
+    [ObservableProperty] private string _status = "Ready";
+    public event Action<string>? ThemeChanged;
+
+    /// <summary>The connection the toolbar acts on: the one selected in the tree, else the open tab's.</summary>
+    private ConnectionVm? CurrentConnection => SelectedNode?.Connection ?? SelectedTab?.Connection;
+    /// <summary>Where a new query would run: never a different server from the one the user has selected.</summary>
+    private ConnectionVm? QueryConnection =>
+        (CurrentConnection ?? (_connections.Where(c => c.IsConnected).ToArray() is [var only] ? only : null)) is { IsConnected: true } c ? c : null;
+    private bool CanQuery => QueryConnection is not null;
+    public bool CanAct => SelectedNode is not null;
+    public string ToggleLabel => CurrentConnection switch { { IsConnecting: true } => "Connecting…", { IsConnected: true } => "Disconnect", _ => "Connect" };
+    public string? ToggleTip => CurrentConnection is { } c ? $"{ToggleLabel}: {c.Profile.Name}" : "Select a connection first";
+    private bool CanToggle => CurrentConnection is { IsConnecting: false };
+
+    [RelayCommand(CanExecute = nameof(CanToggle))]
+    public async Task ToggleConnectionAsync()
+    {
+        if (CurrentConnection is not { } connection) return;
+        if (connection.IsConnected) await DisconnectAsync(connection); else await ConnectAsync(connection);
+    }
+
+    private void UpdateToggle()
+    {
+        OnPropertyChanged(nameof(ToggleLabel));
+        OnPropertyChanged(nameof(ToggleTip));
+        OnPropertyChanged(nameof(CanAct));
+        ToggleConnectionCommand.NotifyCanExecuteChanged();
+        NewQueryCommand.NotifyCanExecuteChanged();
+    }
+    partial void OnSelectedNodeChanged(NodeVm? value) => UpdateToggle();
+    partial void OnSelectedTabChanged(TabVm? value) => UpdateToggle();
+
+    partial void OnFilterChanged(string value) => RebuildTree();
+
+    private void Track(ConnectionVm connection)
+    {
+        connection.Changed += RebuildTree;
+        _connections.Add(connection);
+    }
+
+    private void RebuildTree()
+    {
+        var selected = SelectedNode;
+        Tree.Clear();
+        foreach (var connection in _connections)
+            if (NodeVm.Build(connection, Filter.Trim(), _expanded) is { } root) Tree.Add(root);
+        OnPropertyChanged(nameof(HasNoMatches));
+        OnPropertyChanged(nameof(HasNoConnections));
+        UpdateToggle();
+        SelectedNode = selected is null ? null : Tree.SelectMany(Flatten).FirstOrDefault(n =>
+            n.Kind == selected.Kind && n.Title == selected.Title && n.Connection == selected.Connection && n.Keyspace?.Name == selected.Keyspace?.Name && n.Table?.Name == selected.Table?.Name)
+            ?? Tree.FirstOrDefault(n => n.Connection == selected.Connection); // e.g. after disconnecting
+    }
+
+    private static IEnumerable<NodeVm> Flatten(NodeVm node) => node.Children.SelectMany(Flatten).Prepend(node);
+
+    public void SaveSettings(AppSettings settings) { Settings = settings; _storage.SaveSettings(settings); }
+
+    public static IReadOnlyList<string> Themes { get; } = ["System", "Light", "Dark"];
+    public string Theme
+    {
+        get => Settings.Theme;
+        set
+        {
+            if (value is null || value == Settings.Theme) return;
+            SaveSettings(Settings with { Theme = value });
+            OnPropertyChanged();
+            ThemeChanged?.Invoke(value);
+        }
+    }
+
+    private Task ShowErrorAsync(string title, Exception e) => Dialogs.ShowAsync(new ConfirmVm(title, CqlErrors.Describe(e), "Close") { IsMessage = true });
+
+    // ---- connections ----
+
+    private void SaveProfiles() => _storage.SaveProfiles(_connections.Select(c => c.Profile));
+
+    [RelayCommand]
+    public async Task NewConnectionAsync()
+    {
+        var dialog = new ConnectionDialogVm(null, _protector);
+        if (!await Dialogs.ShowAsync(dialog)) return;
+        var connection = new ConnectionVm(dialog.Profile);
+        Track(connection);
+        SaveProfiles();
+        Filter = ""; // or the new connection could be hidden
+        RebuildTree();
+        SelectedNode = Tree.First(n => n.Connection == connection);
+        await ConnectAsync(connection, dialog.Password);
+    }
+
+    private async Task EditConnectionAsync(ConnectionVm connection)
+    {
+        var dialog = new ConnectionDialogVm(connection.Profile, _protector);
+        if (!await Dialogs.ShowAsync(dialog)) return;
+        connection.Profile = dialog.Profile;
+        SaveProfiles();
+        RebuildTree();
+        if (connection.IsConnected) Status = "Reconnect to use the new settings.";
+    }
+
+    private async Task RemoveConnectionAsync(ConnectionVm connection)
+    {
+        if (!await Dialogs.ShowAsync(new ConfirmVm("Remove connection?", $"“{connection.Profile.Name}” will be removed from CQLient. The database is not affected.", "Remove") { IsDanger = true })) return;
+        if (!await DisconnectAsync(connection)) return;
+        _connections.Remove(connection);
+        SaveProfiles();
+        RebuildTree();
+    }
+
+    public async Task ConnectAsync(ConnectionVm connection, string? password = null)
+    {
+        if (connection.IsConnected || connection.IsConnecting) return;
+        var profile = connection.Profile;
+        if (profile.NeedsPassword && string.IsNullOrEmpty(password))
+        {
+            password = profile.ProtectedPassword is { } saved ? _protector.Unprotect(saved) : null;
+            if (password is null)
+            {
+                var prompt = new PasswordVm(profile.Username, profile.Name);
+                if (!await Dialogs.ShowAsync(prompt)) return;
+                password = prompt.Password;
+            }
+        }
+        Status = $"Connecting to {profile.Name}…";
+        try
+        {
+            _expanded.Add(profile.Id + "/");
+            await connection.ConnectAsync(password);
+            Status = $"Connected to {connection.Session!.Server}";
+        }
+        catch (Exception e)
+        {
+            Status = "Connection failed";
+            await ShowErrorAsync($"Could not connect to {profile.Name}", e);
+        }
+    }
+
+    /// <returns>False when the user kept unsaved work instead.</returns>
+    private async Task<bool> DisconnectAsync(ConnectionVm connection)
+    {
+        var tabs = Tabs.Where(t => t.Connection == connection).ToArray();
+        if (!await ConfirmLosingAsync(tabs)) return false;
+        foreach (var tab in tabs) Remove(tab);
+        await connection.DisconnectAsync();
+        Status = $"Disconnected from {connection.Profile.Name}";
+        return true;
+    }
+
+    private async Task RefreshSchemaAsync(ConnectionVm connection)
+    {
+        try { await connection.ReloadSchemaAsync(); Status = "Schema reloaded"; }
+        catch (Exception e) { await ShowErrorAsync("Could not reload the schema", e); }
+    }
+
+    // ---- tabs ----
+
+    private void Open(TabVm tab)
+    {
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        OnPropertyChanged(nameof(HasNoTabs));
+    }
+
+    private void Remove(TabVm tab)
+    {
+        var index = Tabs.IndexOf(tab);
+        var wasSelected = SelectedTab == tab;
+        tab.OnClosed();
+        Tabs.Remove(tab);
+        if (wasSelected || SelectedTab is null) SelectedTab = Tabs.ElementAtOrDefault(Math.Min(index, Tabs.Count - 1));
+        OnPropertyChanged(nameof(HasNoTabs));
+    }
+
+    public async Task<bool> ConfirmLosingAsync(IEnumerable<TabVm> tabs)
+    {
+        var work = tabs.Select(t => t.UnsavedWork).OfType<string>().ToArray();
+        return work.Length == 0 || await Dialogs.ShowAsync(new ConfirmVm("Discard unsaved work?", string.Join("\n", work), "Discard") { IsDanger = true });
+    }
+
+    [RelayCommand]
+    public async Task CloseTabAsync(TabVm? tab)
+    {
+        tab ??= SelectedTab;
+        if (tab is not null && await ConfirmLosingAsync([tab])) Remove(tab);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanQuery))]
+    public void NewQuery()
+    {
+        if (QueryConnection is not { } connection) return;
+        OpenQuery(connection, SelectedNode?.Connection == connection ? SelectedNode?.Keyspace?.Name : null, "");
+    }
+
+    public QueryTabVm OpenQuery(ConnectionVm connection, string? keyspace, string text)
+    {
+        var tab = new QueryTabVm(this, connection, keyspace, text, ++_queryCount);
+        Open(tab);
+        return tab;
+    }
+
+    public async Task OpenTableAsync(ConnectionVm connection, TableInfo table)
+    {
+        if (Tabs.OfType<TableTabVm>().FirstOrDefault(t => t.Connection == connection && t.Table.Keyspace == table.Keyspace && t.Table.Name == table.Name) is { } open)
+        {
+            SelectedTab = open;
+            return;
+        }
+        var tab = new TableTabVm(this, connection, table);
+        Open(tab);
+        await tab.RefreshAsync();
+    }
+
+    // ---- history ----
+
+    public void AddHistory(HistoryEntry entry)
+    {
+        // Role statements can contain passwords, which must not end up in a plain file.
+        if (CqlTokenizer.Tokenize(entry.Cql).Any(t => t.Is(entry.Cql, "PASSWORD"))) return;
+        if (History.FirstOrDefault() is { } last && last.Cql == entry.Cql && last.Keyspace == entry.Keyspace) History.RemoveAt(0);
+        History.Insert(0, entry);
+        while (History.Count > 500) History.RemoveAt(History.Count - 1);
+        try { _storage.SaveHistory(History); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status = "Could not save history: " + e.Message; }
+    }
+
+    public async Task ClearHistoryAsync()
+    {
+        if (!await Dialogs.ShowAsync(new ConfirmVm("Clear history?", $"{History.Count} saved statements will be deleted.", "Clear") { IsDanger = true })) return;
+        History.Clear();
+        _storage.SaveHistory(History);
+    }
+
+    // ---- schema objects ----
+
+    public async Task DropAsync(ConnectionVm connection, string what, string typeToConfirm, string cql, string consequence)
+    {
+        if (!await Dialogs.ShowAsync(new ConfirmVm($"Drop {what}?", consequence + " This cannot be undone.", "Drop") { RequiredText = typeToConfirm, Detail = cql, IsDanger = true })) return;
+        await RunDdlAsync(connection, cql, $"Dropped {what}");
+    }
+
+    private async Task RunDdlAsync(ConnectionVm connection, string cql, string done)
+    {
+        try { await connection.ExecuteDdlAsync(cql); Status = done; }
+        catch (Exception e) { await ShowErrorAsync("The server rejected the statement", e); }
+    }
+
+    private async Task DescribeAsync(NodeVm node, string kind, string? name)
+    {
+        try { OpenQuery(node.Connection, node.Keyspace!.Name, await node.Connection.Session!.DescribeAsync(kind, node.Keyspace.Name, name)); }
+        catch (Exception e) { await ShowErrorAsync("Could not read the definition", e); }
+    }
+
+    public Task ActivateAsync(NodeVm node) => node.Kind switch
+    {
+        NodeKind.Connection when !node.Connection.IsConnected => ConnectAsync(node.Connection),
+        NodeKind.Table or NodeKind.View => OpenTableAsync(node.Connection, node.Table!),
+        _ => Task.CompletedTask
+    };
+
+    public IReadOnlyList<NodeAction> ActionsFor(NodeVm node)
+    {
+        var connection = node.Connection;
+        Task Sync(Action action) { action(); return Task.CompletedTask; }
+        Task Show(Func<DialogVm> dialog) => Dialogs.ShowAsync(dialog());
+        var writable = node.Keyspace is { IsSystem: false };
+        var ks = node.Keyspace;
+        var actions = new List<NodeAction>();
+        switch (node.Kind)
+        {
+            // Every option is always listed, so the menu keeps its shape; those that do not apply now are disabled.
+            case NodeKind.Connection:
+                var (on, idle) = (connection.IsConnected, !connection.IsConnecting);
+                actions.Add(new("Connect", () => ConnectAsync(connection), IsEnabled: !on && idle));
+                actions.Add(new("Disconnect", () => DisconnectAsync(connection), IsEnabled: on));
+                actions.Add(new("New query", () => Sync(() => OpenQuery(connection, null, "")), IsEnabled: on));
+                actions.Add(new("New keyspace…", () => Show(() => new KeyspaceDialogVm(connection)), IsEnabled: on));
+                actions.Add(new("Reload schema", () => RefreshSchemaAsync(connection), IsEnabled: on));
+                actions.Add(new("Edit connection…", () => EditConnectionAsync(connection), IsEnabled: idle));
+                actions.Add(new("Remove connection…", () => RemoveConnectionAsync(connection), true, idle));
+                break;
+            case NodeKind.Keyspace or NodeKind.Folder:
+                actions.Add(new("New query", () => Sync(() => OpenQuery(connection, ks!.Name, ""))));
+                actions.Add(new("New table…", () => Show(() => new TableDialogVm(connection, ks!)), IsEnabled: writable));
+                actions.Add(new("New type…", () => Show(() => new TypeDialogVm(connection, ks!)), IsEnabled: writable));
+                if (node.Kind == NodeKind.Folder) break;
+                actions.Add(new("Show CQL definition", () => DescribeAsync(node, "KEYSPACE", null)));
+                actions.Add(new("Alter keyspace…", () => Show(() => new KeyspaceDialogVm(connection, ks)), IsEnabled: writable));
+                actions.Add(new("Drop keyspace…", () => DropAsync(connection, $"keyspace {ks!.Name}", ks.Name, DdlBuilder.Drop("KEYSPACE", ks.Name),
+                    $"All {ks.Tables.Count} tables in it, with their data, will be deleted."), true, writable));
+                break;
+            case NodeKind.Table or NodeKind.View:
+                var table = node.Table!;
+                var (noun, kind) = table.IsView ? ("view", "MATERIALIZED VIEW") : ("table", "TABLE");
+                actions.Add(new("Open", () => OpenTableAsync(connection, table)));
+                actions.Add(new("Query this " + noun, () => Sync(() => OpenQuery(connection, ks!.Name, $"SELECT * FROM {table.QualifiedName};"))));
+                actions.Add(new("Show CQL definition", () => DescribeAsync(node, kind, table.Name)));
+                actions.Add(new("New index…", () => Show(() => new IndexDialogVm(connection, table)), IsEnabled: writable && !table.IsView));
+                actions.Add(new("Delete all rows…", () => TruncateAsync(connection, table), true, writable && !table.IsView));
+                actions.Add(new($"Drop {noun}…", () => DropAsync(connection, $"{noun} {table.Name}", table.Name, DdlBuilder.Drop(kind, table.Keyspace, table.Name),
+                    table.IsView ? "The base table is not affected." : "The table and all of its data will be deleted."), true, writable));
+                break;
+            case NodeKind.Index:
+                actions.Add(new("Show CQL definition", () => DescribeAsync(node, "INDEX", node.Title)));
+                actions.Add(new("Drop index…", () => DropAsync(connection, $"index {node.Title}", node.Title, DdlBuilder.Drop("INDEX", ks!.Name, node.Title),
+                    "Queries that rely on this index will stop working."), true, writable));
+                break;
+            case NodeKind.Type:
+                actions.Add(new("Show CQL definition", () => DescribeAsync(node, "TYPE", node.Title)));
+                actions.Add(new("Drop type…", () => DropAsync(connection, $"type {node.Title}", node.Title, DdlBuilder.Drop("TYPE", ks!.Name, node.Title),
+                    "The server refuses while any table uses this type."), true, writable));
+                break;
+        }
+        if (node.Kind is not (NodeKind.Connection or NodeKind.Folder)) actions.Add(new("Copy name", () => Dialogs.CopyAsync(node.Title)));
+        return actions;
+    }
+
+    private async Task TruncateAsync(ConnectionVm connection, TableInfo table)
+    {
+        var cql = DdlBuilder.Truncate(table);
+        if (!await Dialogs.ShowAsync(new ConfirmVm($"Delete all rows of {table.Name}?", "Every row will be deleted. The table itself stays. This cannot be undone.", "Delete all rows")
+            { RequiredText = table.Name, Detail = cql, IsDanger = true })) return;
+        await RunDdlAsync(connection, cql, $"Deleted all rows of {table.QualifiedName}");
+        foreach (var tab in Tabs.OfType<TableTabVm>().Where(t => t.Connection == connection && t.Table.QualifiedName == table.QualifiedName).ToArray()) await tab.RefreshAsync();
+    }
+
+    public async Task ShutdownAsync()
+    {
+        foreach (var connection in _connections) await connection.DisconnectAsync();
+    }
+}

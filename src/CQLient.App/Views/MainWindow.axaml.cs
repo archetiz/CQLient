@@ -1,0 +1,103 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
+using CQLient.App.ViewModels;
+
+namespace CQLient.App.Views;
+
+public partial class MainWindow : Window
+{
+    private bool _closeConfirmed;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        // Tree items mark double taps as handled when they expand, so ask for handled ones too.
+        Tree.AddHandler(DoubleTappedEvent, TreeDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
+        Documents.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            // Tab pages contain tab strips of their own; only the document tabs close.
+            if (e.InitialPressMouseButton != MouseButton.Middle || (e.Source as Avalonia.Visual)?.FindAncestorOfType<TabItem>(true) is not { } item
+                || Documents.ItemFromContainer(item) is not TabVm tab) return;
+            e.Handled = true;
+            Main?.CloseTabCommand.Execute(tab);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+    private MainVm? Main => DataContext as MainVm;
+
+    public void Attach(MainVm main)
+    {
+        DataContext = main;
+        var app = (App)Avalonia.Application.Current!;
+        app.ApplyTheme(main.Settings.Theme);
+        main.ThemeChanged += app.ApplyTheme;
+
+        // Ctrl on Windows and Linux, Cmd on macOS.
+        var command = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
+        void Bind(Key key, KeyModifiers modifiers, Action action) =>
+            KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(key, modifiers), Command = new RelayCommand(action) });
+        Bind(Key.N, command, () => { if (main.NewQueryCommand.CanExecute(null)) main.NewQueryCommand.Execute(null); });
+        Bind(Key.W, command, () => main.CloseTabCommand.Execute(null));
+        void Run(bool all)
+        {
+            if (main.SelectedTab is QueryTabVm query) (all ? query.RunAllCommand : query.RunCommand).Execute(null);
+            else if (main.SelectedTab is TableTabVm table) table.RunCommand.Execute(null);
+        }
+        Bind(Key.F5, KeyModifiers.None, () => Run(false));
+        Bind(Key.F5, KeyModifiers.Shift, () => Run(true));
+        Bind(Key.Enter, command, () => Run(false));
+    }
+
+    private NodeVm? NodeAt(object? source) => (source as Avalonia.Visual)?.FindAncestorOfType<TreeViewItem>(true)?.DataContext as NodeVm;
+
+    private async void TreeDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (Main is { } main && NodeAt(e.Source) is { } node) await main.ActivateAsync(node);
+    }
+
+    private async void TreeKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Main is not { SelectedNode: { } node } main) return;
+        e.Handled = true;
+        await main.ActivateAsync(node);
+    }
+
+    private void TreeContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (Main is not { } main || (NodeAt(e.Source) ?? main.SelectedNode) is not { } node) return;
+        main.SelectedNode = node;
+        e.Handled = true;
+        Menu(main, node).ShowAt(Tree, true);
+    }
+
+    private void ShowNodeActions(object? sender, RoutedEventArgs e)
+    {
+        if (Main is { SelectedNode: { } node } main) Menu(main, node).ShowAt(ActionsButton);
+    }
+
+    private static MenuFlyout Menu(MainVm main, NodeVm node)
+    {
+        var menu = new MenuFlyout();
+        foreach (var action in main.ActionsFor(node))
+        {
+            var item = new MenuItem { Header = action.Label, Command = action.Command, IsEnabled = action.IsEnabled };
+            if (action.IsDanger) item.Classes.Add("danger");
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    protected override async void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closeConfirmed || Main is not { } main) return;
+        e.Cancel = true;
+        if (!await main.ConfirmLosingAsync(main.Tabs)) return;
+        _closeConfirmed = true;
+        // Leave promptly even if a server no longer answers.
+        await Task.WhenAny(main.ShutdownAsync(), Task.Delay(2000));
+        Close();
+    }
+}

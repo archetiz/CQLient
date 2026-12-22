@@ -1,0 +1,87 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CQLient.App.App" Name="CQLient" RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBackground">#f3f5f6</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#ffffff</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#dde2e5</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#191f23</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#5d6970</SolidColorBrush>
+          <SolidColorBrush x:Key="Accent">#0b6e75</SolidColorBrush>
+          <SolidColorBrush x:Key="Danger">#b3261e</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerWash">#fdeceb</SolidColorBrush>
+          <SolidColorBrush x:Key="AddedWash">#dff3e4</SolidColorBrush>
+          <SolidColorBrush x:Key="ModifiedWash">#fff1c9</SolidColorBrush>
+          <SolidColorBrush x:Key="DeletedWash">#fbdedc</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBackground">#14191c</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#1b2125</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#323b41</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#e8edef</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#9aa7ae</SolidColorBrush>
+          <SolidColorBrush x:Key="Accent">#52c0c8</SolidColorBrush>
+          <SolidColorBrush x:Key="Danger">#ff8a80</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerWash">#3d2322</SolidColorBrush>
+          <SolidColorBrush x:Key="AddedWash">#1d3b27</SolidColorBrush>
+          <SolidColorBrush x:Key="ModifiedWash">#443a17</SolidColorBrush>
+          <SolidColorBrush x:Key="DeletedWash">#4a2726</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, monospace</FontFamily>
+
+      <!-- Icons drawn on a 16 x 16 grid -->
+      <StreamGeometry x:Key="Icon.Connection">M2,2 H14 V7 H2 Z M2,9 H14 V14 H2 Z M4,4 V5 H6 V4 Z M4,11 V12 H6 V11 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Keyspace">M8,1 C4,1 2,2.2 2,3.5 V12.5 C2,13.8 4,15 8,15 C12,15 14,13.8 14,12.5 V3.5 C14,2.2 12,1 8,1 Z M8,2.3 C11,2.3 12.5,3 12.5,3.5 C12.5,4 11,4.7 8,4.7 C5,4.7 3.5,4 3.5,3.5 C3.5,3 5,2.3 8,2.3 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Folder">M1,3 H6 L8,5 H15 V13 H1 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Table">M1,2 H15 V14 H1 Z M2.5,6 V8.5 H7 V6 Z M8.5,6 V8.5 H13.5 V6 Z M2.5,10 V12.5 H7 V10 Z M8.5,10 V12.5 H13.5 V10 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.View">M8,3 C4,3 1.5,6 0.5,8 C1.5,10 4,13 8,13 C12,13 14.5,10 15.5,8 C14.5,6 12,3 8,3 Z M8,5 A3,3 0 1 0 8,11 A3,3 0 1 0 8,5 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Index">M9,1 L3,9 H7 L6,15 L13,6.5 H8.5 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Type">M2,2 H14 V5 H9.5 V14 H6.5 V5 H2 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Column">M6,2 H10 V14 H6 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Key">M5,4 A4,4 0 1 0 5,12 A4,4 0 0 0 8.7,9.3 H11 V12 H13 V9.3 H15 V6.7 H8.7 A4,4 0 0 0 5,4 Z M5,6.5 A1.5,1.5 0 1 1 5,9.5 A1.5,1.5 0 1 1 5,6.5 Z</StreamGeometry>
+      <!-- A die: new random value -->
+      <StreamGeometry x:Key="Icon.Generate">M3,1 H13 A2,2 0 0 1 15,3 V13 A2,2 0 0 1 13,15 H3 A2,2 0 0 1 1,13 V3 A2,2 0 0 1 3,1 Z M3.5,3.5 V6 H6 V3.5 Z M10,3.5 V6 H12.5 V3.5 Z M6.8,6.8 V9.2 H9.2 V6.8 Z M3.5,10 V12.5 H6 V10 Z M10,10 V12.5 H12.5 V10 Z</StreamGeometry>
+      <StreamGeometry x:Key="Icon.Query">M2,3 L7,8 L2,13 L3.5,14.5 L10,8 L3.5,1.5 Z M8,12.5 H15 V14.5 H8 Z</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme DensityStyle="Compact">
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#0b6e75" RegionColor="#ffffff" />
+        <ColorPaletteResources x:Key="Dark" Accent="#2a9aa3" RegionColor="#1b2125" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{DynamicResource Danger}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <Style Selector="TextBlock.heading"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+    <Style Selector="Button.accent.danger /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Danger}" /><Setter Property="Foreground" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="Button.flat"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="MenuItem.danger"><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+    <Style Selector="Border.bar">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="8,6" />
+    </Style>
+    <Style Selector="Border.errorBar">
+      <Setter Property="Background" Value="{DynamicResource DangerWash}" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,254 @@
+using System.Text;
+using CQLient.Core.Charts;
+using CQLient.Core.Cql;
+using CQLient.Core.Data;
+using CQLient.Core.Export;
+using CQLient.Core.Schema;
+using CQLient.Core.Session;
+using CQLient.Core.Storage;
+
+namespace CQLient.Core.Tests;
+
+public class DataTests
+{
+    private static ColumnInfo Col(string name, string type, ColumnKind kind, bool desc = false) => new(name, CqlType.Parse(type), kind, 0, desc);
+
+    private static readonly TableInfo Table = new("ks", "Events",
+    [
+        Col("pk", "int", ColumnKind.PartitionKey), Col("c1", "int", ColumnKind.Clustering, true), Col("c2", "int", ColumnKind.Clustering),
+        Col("st", "text", ColumnKind.Static), Col("v", "text", ColumnKind.Regular), Col("tags", "set<text>", ColumnKind.Regular)
+    ]) { Indexes = [new("ks", "Events", "v_idx", "v", "COMPOSITES")] };
+
+    private static readonly Dictionary<string, string?> Key = new() { ["pk"] = "1", ["c1"] = "2", ["c2"] = "3" };
+
+    [Fact]
+    public void Update_splits_static_from_regular_changes()
+    {
+        var statements = MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["v"] = null, ["st"] = "'x'" }, ifExists: true);
+        Assert.Equal(["UPDATE ks.\"Events\" SET st = 'x' WHERE pk = 1 IF EXISTS;", "UPDATE ks.\"Events\" SET v = null WHERE pk = 1 AND c1 = 2 AND c2 = 3 IF EXISTS;"], statements);
+    }
+
+    [Fact]
+    public void Writes_demand_a_complete_key_and_never_change_it()
+    {
+        var partial = new Dictionary<string, string?> { ["pk"] = "1" };
+        Assert.Throws<FormatException>(() => MutationBuilder.Delete(Table, partial));
+        Assert.Throws<FormatException>(() => MutationBuilder.Insert(Table, new Dictionary<string, string?>(partial) { ["v"] = "'x'" }));
+        Assert.Throws<FormatException>(() => MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["c1"] = "9" }));
+        Assert.Equal("INSERT INTO ks.\"Events\" (pk, st) VALUES (1, 'x');", MutationBuilder.Insert(Table, new Dictionary<string, string?>(partial) { ["st"] = "'x'" }));
+    }
+
+    [Fact]
+    public void Insert_omits_nulls() => Assert.Equal("INSERT INTO ks.\"Events\" (pk, c1, c2) VALUES (1, 2, 3) IF NOT EXISTS;",
+        MutationBuilder.Insert(Table, new Dictionary<string, string?>(Key) { ["v"] = null }, ifNotExists: true));
+
+    [Fact]
+    public void Counters_are_written_as_increments()
+    {
+        var table = new TableInfo("ks", "hits", [Col("id", "int", ColumnKind.PartitionKey), Col("n", "counter", ColumnKind.Regular)]);
+        Assert.Equal("UPDATE ks.hits SET n = n - 5 WHERE id = 1;", MutationBuilder.Insert(table, new Dictionary<string, string?> { ["id"] = "1", ["n"] = "-5" }));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("pk=1", false)]
+    [InlineData("pk=1,c1>1", false)]
+    [InlineData("pk=1,c1=1,c2<5", false)]
+    [InlineData("pk=1,c2=1", true)]
+    [InlineData("pk=1,c1>1,c2=1", true)]
+    [InlineData("v=a", false)]
+    [InlineData("v>a", true)]
+    [InlineData("pk=1,v=a", false)]
+    [InlineData("c1=1", true)]
+    [InlineData("pk>1", true)]
+    public void Filtering_need_is_predicted(string spec, bool expected)
+    {
+        var filters = spec.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(f =>
+        {
+            var at = f.IndexOfAny(['=', '<', '>']);
+            return new Filter(Table.Column(f[..at])!, f[at].ToString(), f[(at + 1)..]);
+        }).ToArray();
+        Assert.Equal(expected, SelectBuilder.NeedsFiltering(Table, filters));
+    }
+
+    [Fact]
+    public void Filters_render_by_type()
+    {
+        var filters = new[] { new Filter(Table.Column("pk")!, "IN", "1, 2"), new Filter(Table.Column("tags")!, "CONTAINS", "it's") };
+        Assert.EndsWith(" WHERE pk IN (1, 2) AND tags CONTAINS 'it''s' ALLOW FILTERING", SelectBuilder.Select(Table, filters, true));
+        Assert.Throws<FormatException>(() => new Filter(Table.Column("pk")!, "IN", "1) OR (2").ToCql());
+    }
+
+    [Fact]
+    public void Create_table_renders_keys_order_and_options()
+    {
+        var ddl = DdlBuilder.CreateTable(Table with { Comment = "it's" });
+        Assert.Contains("PRIMARY KEY (pk, c1, c2)", ddl);
+        Assert.Contains("CLUSTERING ORDER BY (c1 DESC, c2 ASC)", ddl);
+        Assert.Contains("st text static", ddl);
+        Assert.Contains("comment = 'it''s'", ddl);
+        Assert.Throws<FormatException>(() => DdlBuilder.CreateTable(Table with { Columns = [Col("a", "int", ColumnKind.Regular)] }));
+        Assert.Throws<FormatException>(() => DdlBuilder.CreateTable(Table with { Columns = [Col("a", "list<int>", ColumnKind.PartitionKey)] }));
+    }
+
+    private static readonly ResultColumn[] Columns =
+        [new("id", CqlType.Of("int"), "ks", "t"), new("s", CqlType.Of("text"), "ks", "t"), new("tags", CqlType.Parse("set<text>"), "ks", "t")];
+
+    private static async IAsyncEnumerable<ResultPage> Pages(int failAfter = int.MaxValue)
+    {
+        object?[][][] pages = [[[1, "a,\"b\"\nc", new CqlSequence(["x"])], [2, null, null]], [[3, "", null]]];
+        for (var i = 0; i < pages.Length; i++)
+        {
+            if (i >= failAfter) throw new IOException("lost");
+            await Task.Yield();
+            yield return new ResultPage(Columns, pages[i]);
+        }
+    }
+
+    private static async Task<string> Export(ExportOptions options)
+    {
+        using var stream = new MemoryStream();
+        Assert.Equal(3, await Exporter.WriteAsync(stream, Pages(), options));
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    [Fact]
+    public async Task Csv_quotes_and_distinguishes_null_from_empty() =>
+        Assert.Equal("id,s,tags\r\n1,\"a,\"\"b\"\"\nc\",{'x'}\r\n2,,\r\n3,\"\",\r\n", await Export(new(ExportFormat.Csv)));
+
+    [Fact]
+    public async Task Json_is_valid_and_typed()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(await Export(new(ExportFormat.Json)));
+        Assert.Equal(1, json.RootElement[0].GetProperty("id").GetInt32());
+        Assert.Equal("x", json.RootElement[0].GetProperty("tags")[0].GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.RootElement[1].GetProperty("s").ValueKind);
+    }
+
+    [Fact]
+    public async Task Failed_file_export_keeps_the_old_file_and_leaves_nothing_behind()
+    {
+        var folder = Directory.CreateTempSubdirectory("cqlient-test");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "out.csv");
+            await File.WriteAllTextAsync(path, "old");
+            await Assert.ThrowsAsync<IOException>(() => Exporter.ToFileAsync(path, Pages(failAfter: 1), new(ExportFormat.Csv)));
+            Assert.Equal("old", await File.ReadAllTextAsync(path));
+            Assert.Single(folder.GetFiles());
+            await Exporter.ToFileAsync(path, Pages(), new(ExportFormat.Csv));
+            Assert.StartsWith("id,s", await File.ReadAllTextAsync(path));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    private static readonly ResultColumn[] ChartColumns = [new("cat", CqlType.Of("text")), new("n", CqlType.Of("int"))];
+    private static readonly object?[][] ChartRows = [["a", 1], ["b", 5], ["a", 3], ["b", null]];
+
+    [Fact]
+    public void Bars_aggregate_by_category()
+    {
+        var chart = ChartBuilder.Build(ChartColumns, ChartRows, new(ChartKind.Bar, 0, [1], Aggregation.Average));
+        Assert.Equal(["a", "b"], chart.Categories!);
+        Assert.Equal([2, 5], chart.Series[0].Ys);
+        Assert.Equal([2, 2], ChartBuilder.Build(ChartColumns, ChartRows, new(ChartKind.Bar, 0, [], Aggregation.Count)).Series[0].Ys);
+    }
+
+    [Fact]
+    public void Histogram_counts_every_value_and_reports_skips()
+    {
+        var chart = ChartBuilder.Build(ChartColumns, ChartRows, new(ChartKind.Histogram, 1, [], Bins: 2));
+        Assert.Equal([1, 2], chart.Series[0].Ys);
+        Assert.Single(chart.Notes);
+    }
+
+    [Fact]
+    public void Impossible_charts_are_explained() =>
+        Assert.Throws<FormatException>(() => ChartBuilder.Build(ChartColumns, ChartRows, new(ChartKind.Scatter, 0, [1])));
+
+    [Theory]
+    [InlineData("localhost:32778", "localhost", 32778)]
+    [InlineData("db1", "db1", 9042)]
+    [InlineData("::1", "::1", 9042)]
+    [InlineData("[::1]:99", "::1", 99)]
+    public void Hosts_are_parsed(string text, string host, int port) => Assert.Equal((host, port), new ConnectionProfile { Hosts = text }.ParseHosts().Single());
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("db:x")]
+    [InlineData("db:70000")]
+    public void Bad_hosts_are_rejected(string text) => Assert.Throws<FormatException>(() => new ConnectionProfile { Hosts = text }.ParseHosts());
+
+    [Fact]
+    public void Storage_round_trips_and_survives_corruption()
+    {
+        var folder = Directory.CreateTempSubdirectory("cqlient-test");
+        try
+        {
+            var storage = new AppStorage(folder.FullName);
+            var profile = new ConnectionProfile { Name = "x", Username = "u" };
+            storage.SaveProfiles([profile]);
+            Assert.Equal(profile, storage.LoadProfiles().Single());
+            File.WriteAllText(Path.Combine(folder.FullName, "connections.json"), "{oops");
+            Assert.Empty(storage.LoadProfiles());
+            Assert.True(File.Exists(Path.Combine(folder.FullName, "connections.json.corrupt")));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
+    public void Saved_passwords_are_encrypted_where_supported()
+    {
+        var protector = SecretProtector.ForCurrentPlatform();
+        if (!protector.IsAvailable) return;
+        var stored = protector.Protect("s3cret");
+        Assert.DoesNotContain("s3cret", stored);
+        Assert.Equal("s3cret", protector.Unprotect(stored));
+        Assert.Null(protector.Unprotect("AAAA"));
+    }
+}
+
+public class SelectTextTests
+{
+    private static readonly TableInfo Source = new("ks", "t", [new("Id", CqlType.Of("int"), ColumnKind.PartitionKey)]);
+
+    [Theory]
+    [InlineData("SELECT a, 'FROM' FROM t WHERE x = 1 LIMIT 5 ALLOW FILTERING", "SELECT \"Id\" FROM t WHERE x = 1 LIMIT 5 ALLOW FILTERING")]
+    [InlineData("SELECT DISTINCT a FROM t", null)]
+    [InlineData("SELECT a FROM t GROUP BY a", null)]
+    [InlineData("SELECT max(a) FROM t", null)]
+    public void Counting_reads_only_a_key_unless_that_changes_the_result(string select, string? expected) =>
+        Assert.Equal(expected ?? select, SelectText.ForCounting(select, Source));
+
+    [Theory]
+    [InlineData("SELECT * FROM t", 5, "SELECT * FROM t LIMIT 5")]
+    [InlineData("SELECT * FROM t -- note", 5, "SELECT * FROM t LIMIT 5 -- note")]
+    [InlineData("SELECT * FROM t WHERE bypass = 1 ALLOW FILTERING", 5, "SELECT * FROM t WHERE bypass = 1 LIMIT 5 ALLOW FILTERING")]
+    [InlineData("SELECT * FROM t BYPASS CACHE USING TIMEOUT 5s", 5, "SELECT * FROM t LIMIT 5 BYPASS CACHE USING TIMEOUT 5s")]
+    [InlineData("SELECT * FROM t limit 10 ALLOW FILTERING", 5, "SELECT * FROM t limit 5 ALLOW FILTERING")]
+    [InlineData("SELECT * FROM t LIMIT 10 ALLOW FILTERING", null, "SELECT * FROM t ALLOW FILTERING")]
+    [InlineData("SELECT * FROM t PER PARTITION LIMIT 2", 5, "SELECT * FROM t PER PARTITION LIMIT 2 LIMIT 5")]
+    [InlineData("SELECT * FROM t WHERE a = 'LIMIT 3'", null, "SELECT * FROM t WHERE a = 'LIMIT 3'")]
+    public void Limit_is_set_replaced_and_removed(string select, int? limit, string expected)
+    {
+        Assert.Equal(expected, SelectText.WithLimit(select, limit));
+        Assert.Equal(limit, SelectText.Limit(expected));
+    }
+
+    [Theory]
+    [InlineData("uuid")] [InlineData("timeuuid")] [InlineData("text")] [InlineData("int")] [InlineData("bigint")] [InlineData("varint")] [InlineData("timestamp")] [InlineData("date")]
+    public void Generated_values_are_valid_input(string type)
+    {
+        var t = CqlType.Of(type);
+        Assert.NotNull(ValueGenerator.Describe(t));
+        CqlValue.ParseInput(ValueGenerator.Generate(t), t);
+    }
+
+    [Fact]
+    public void Types_compare_by_meaning()
+    {
+        Assert.Equal(CqlType.Parse("map<text, frozen<list<int>>>"), CqlType.Parse("map<text,frozen<list<int>>>"));
+        Assert.NotEqual(CqlType.Parse("list<int>"), CqlType.Parse("list<text>"));
+        Assert.Null(ValueGenerator.Describe(CqlType.Of("tinyint")));
+    }
+}

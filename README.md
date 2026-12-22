@@ -1,0 +1,61 @@
+# CQLient
+
+A desktop client for ScyllaDB and Apache Cassandra, built with C#, .NET 10 and Avalonia.
+
+## Run
+
+```
+dotnet run --project src/CQLient.App
+```
+
+Choose **New connection…** and enter `host:port`. For a Docker container with random ports, `docker port <container> 9042` shows the current one.
+
+## Features
+
+- **Explore:** keyspaces, tables, views, indexes, types and columns, with search. Right-click, or use **Actions**, for what each item offers.
+- **Data:** the query sits above its paged results; edit it and run it again, or let the filter bar write it. Results stay editable while they contain the whole primary key and only plain columns of the table. Edit cells in place, add, duplicate and delete rows, then review the exact CQL before it runs. New rows can generate their key values (UUIDs, numbers, dates).
+- **Query:** schema-aware completion, several statements per tab, consistency level, tracing, history, and opening and saving `.cql` files. Each tab has its own keyspace.
+- **Charts:** bar, line, scatter and histogram over the loaded rows, saved as PNG.
+- **Export:** CSV, JSON or CQL `INSERT` statements, for the loaded rows or everything that matches.
+- **Schema:** create, alter and drop. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
+
+| Keys (Cmd instead of Ctrl on macOS) | |
+|---|---|
+| F5 or Ctrl+Enter | Run the selection or the statement at the cursor; run a table's query |
+| Shift+F5 | Run every statement |
+| Ctrl+Space | Suggestions |
+| Ctrl+N / Ctrl+W | New query / close tab (or middle-click it) |
+| F2, Enter, Esc | Edit a cell, accept, undo |
+| Double-click a column edge | Fit the column to its longest loaded value |
+
+## Good to know
+
+- Stopping a query only stops waiting for it. CQL has no way to cancel work on the server.
+- `INSERT` and `UPDATE` overwrite whatever has the same key. Tick **Check that rows exist** to guard edits with `IF EXISTS` / `IF NOT EXISTS`.
+- Sorting a grid sorts the loaded rows only.
+- Some ScyllaDB versions do not allow counters, views or secondary indexes in keyspaces that use tablets. Turn tablets off when creating the keyspace if you need them.
+- A decimal or timestamp beyond .NET's range is shown exactly in its own column, but fails to load inside a collection.
+- Settings, connections and query history are stored in `%APPDATA%\CQLient` on Windows, `~/Library/Application Support/CQLient` on macOS and `~/.config/CQLient` on Linux. Query history is plain text; statements containing `PASSWORD` are left out.
+- Saved passwords are encrypted with Windows DPAPI. On macOS and Linux CQLient asks each time; to add a keychain, implement `ISecretProtector` in `src/CQLient.Core/Storage/Stores.cs`.
+
+## Test
+
+```
+CQLIENT_TEST_ENDPOINT=localhost:9042 ./run-tests.sh
+```
+
+Without the variable, tests that need a server are skipped. Live tests create keyspaces named `cqlient_test_*` and drop them afterwards; they touch nothing else. Set `CQLIENT_SCREENSHOTS` to a folder to keep pictures of the rendered windows.
+
+## Package
+
+```
+./publish.sh win-x64 osx-arm64 linux-x64
+```
+
+Self-contained builds are written to `artifacts/`. The macOS bundle is unsigned: sign and notarize it on a Mac before distributing it.
+
+## Layout
+
+- `src/CQLient.Core`: connections, schema, CQL parsing and generation, export, chart data. No UI.
+- `src/CQLient.App`: Avalonia views and view models.
+- `tests`: unit, live-server and headless UI tests.

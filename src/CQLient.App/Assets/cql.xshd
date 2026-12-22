@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<SyntaxDefinition name="CQL" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" /><Color name="String" /><Color name="Keyword" fontWeight="bold" /><Color name="Type" /><Color name="Number" />
+  <RuleSet ignoreCase="true">
+    <Span color="Comment" begin="--" />
+    <Span color="Comment" begin="//" />
+    <Span color="Comment" multiline="true" begin="/\*" end="\*/" />
+    <Span color="String" multiline="true" begin="'" end="'" />
+    <Span color="String" multiline="true" begin="\$\$" end="\$\$" />
+    <Span multiline="true" begin="&quot;" end="&quot;" />
+    <Keywords color="Keyword">
+      <Word>add</Word><Word>aggregate</Word><Word>allow</Word><Word>alter</Word><Word>and</Word><Word>apply</Word><Word>as</Word><Word>asc</Word><Word>batch</Word><Word>begin</Word><Word>by</Word>
+      <Word>cast</Word><Word>clustering</Word><Word>contains</Word><Word>create</Word><Word>custom</Word><Word>delete</Word><Word>desc</Word><Word>describe</Word><Word>distinct</Word><Word>drop</Word>
+      <Word>exists</Word><Word>false</Word><Word>filtering</Word><Word>from</Word><Word>function</Word><Word>grant</Word><Word>group</Word><Word>if</Word><Word>in</Word><Word>index</Word><Word>insert</Word>
+      <Word>into</Word><Word>is</Word><Word>json</Word><Word>key</Word><Word>keyspace</Word><Word>like</Word><Word>limit</Word><Word>materialized</Word><Word>not</Word><Word>null</Word><Word>on</Word><Word>order</Word>
+      <Word>partition</Word><Word>per</Word><Word>primary</Word><Word>rename</Word><Word>revoke</Word><Word>role</Word><Word>select</Word><Word>set</Word><Word>static</Word><Word>table</Word><Word>to</Word>
+      <Word>token</Word><Word>true</Word><Word>truncate</Word><Word>ttl</Word><Word>type</Word><Word>unlogged</Word><Word>update</Word><Word>use</Word><Word>using</Word><Word>values</Word><Word>view</Word><Word>where</Word><Word>with</Word>
+    </Keywords>
+    <Keywords color="Type">
+      <Word>ascii</Word><Word>bigint</Word><Word>blob</Word><Word>boolean</Word><Word>counter</Word><Word>date</Word><Word>decimal</Word><Word>double</Word><Word>duration</Word><Word>float</Word><Word>frozen</Word>
+      <Word>inet</Word><Word>int</Word><Word>list</Word><Word>map</Word><Word>smallint</Word><Word>text</Word><Word>time</Word><Word>timestamp</Word><Word>timeuuid</Word><Word>tinyint</Word><Word>tuple</Word>
+      <Word>uuid</Word><Word>varchar</Word><Word>varint</Word><Word>vector</Word>
+    </Keywords>
+    <Rule color="Number">\b\d+(\.\d+)?\b</Rule>
+  </RuleSet>
+</SyntaxDefinition>

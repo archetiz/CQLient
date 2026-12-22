@@ -1,0 +1,121 @@
+using System.Text;
+using CQLient.Core.Cql;
+
+namespace CQLient.Core.Schema;
+
+public enum TabletMode { ServerDefault, Enabled, Disabled }
+
+public static class DdlBuilder
+{
+    /// <param name="replication">Data centre to replication factor. Empty means SimpleStrategy with <paramref name="simpleFactor"/>.</param>
+    public static string Keyspace(string name, IReadOnlyDictionary<string, int> replication, int simpleFactor,
+        bool durableWrites, TabletMode tablets = TabletMode.ServerDefault, bool alter = false, bool ifNotExists = false)
+    {
+        RequireObjectName(name, "keyspace");
+        var options = replication.Count == 0
+            ? $"'class': 'SimpleStrategy', 'replication_factor': '{Positive(simpleFactor)}'"
+            : "'class': 'NetworkTopologyStrategy', " + string.Join(", ", replication.Select(r => $"{CqlName.QuoteText(r.Key)}: '{Positive(r.Value)}'"));
+        var text = new StringBuilder(alter ? "ALTER KEYSPACE " : ifNotExists ? "CREATE KEYSPACE IF NOT EXISTS " : "CREATE KEYSPACE ")
+            .Append(CqlName.Quote(name))
+            .Append("\nWITH replication = {").Append(options).Append('}')
+            .Append("\nAND durable_writes = ").Append(durableWrites ? "true" : "false");
+        if (!alter && tablets != TabletMode.ServerDefault)
+            text.Append("\nAND tablets = {'enabled': ").Append(tablets == TabletMode.Enabled ? "true" : "false").Append('}');
+        return text.Append(';').ToString();
+
+        static int Positive(int factor) => factor >= 0 ? factor : throw new FormatException("Replication factor cannot be negative.");
+    }
+
+    public static string CreateTable(TableInfo table, bool ifNotExists = false)
+    {
+        RequireObjectName(table.Name, "table");
+        foreach (var c in table.Columns) RequireName(c.Name, "column");
+        if (table.Columns.GroupBy(c => c.Name).FirstOrDefault(g => g.Count() > 1) is { } dup)
+            throw new FormatException($"Column '{dup.Key}' is defined twice.");
+        if (!table.PartitionKey.Any()) throw new FormatException("Choose at least one partition key column.");
+        if (table.Columns.Any(c => c.Kind == ColumnKind.Static) && !table.ClusteringKey.Any())
+            throw new FormatException("Static columns need at least one clustering column.");
+        if (table.IsCounter && table.Columns.Any(c => !c.IsKey && c.Type.Name != "counter"))
+            throw new FormatException("A counter table can only have counter columns besides its key.");
+        foreach (var c in table.KeyColumns)
+            if (c.Type.Name is "counter" or "duration" || (c.Type.IsStructured && !c.Type.IsFrozen && c.Type.Name is not ("tuple" or "vector")))
+                throw new FormatException($"Key column '{c.Name}' cannot be {c.Type}. Collections and user types in a key must be frozen<…>.");
+
+        var text = new StringBuilder("CREATE TABLE ").Append(ifNotExists ? "IF NOT EXISTS " : "").Append(table.QualifiedName).Append(" (\n");
+        foreach (var c in table.Columns)
+            text.Append("    ").Append(CqlName.Quote(c.Name)).Append(' ').Append(c.Type).Append(c.Kind == ColumnKind.Static ? " static" : "").Append(",\n");
+        text.Append("    PRIMARY KEY (").Append(KeyClause(table)).Append(")\n)");
+
+        var with = new List<string>();
+        if (table.ClusteringKey.Any(c => c.Descending))
+            with.Add("CLUSTERING ORDER BY (" + string.Join(", ", table.ClusteringKey.Select(c => $"{CqlName.Quote(c.Name)} {(c.Descending ? "DESC" : "ASC")}")) + ")");
+        if (table.Comment.Length > 0) with.Add("comment = " + CqlName.QuoteText(table.Comment));
+        if (table.DefaultTtl > 0) with.Add("default_time_to_live = " + table.DefaultTtl);
+        if (with.Count > 0) text.Append(" WITH ").Append(string.Join("\n    AND ", with));
+        return text.Append(';').ToString();
+    }
+
+    private static string KeyClause(TableInfo table)
+    {
+        var partition = table.PartitionKey.Select(c => CqlName.Quote(c.Name)).ToArray();
+        var head = partition.Length == 1 ? partition[0] : $"({string.Join(", ", partition)})";
+        return string.Join(", ", new[] { head }.Concat(table.ClusteringKey.Select(c => CqlName.Quote(c.Name))));
+    }
+
+    public static string AddColumn(TableInfo table, string column, CqlType type, bool isStatic)
+    {
+        RequireName(column, "column");
+        if (table.Column(column) is not null) throw new FormatException($"Column '{column}' already exists.");
+        return $"ALTER TABLE {table.QualifiedName} ADD {CqlName.Quote(column)} {type}{(isStatic ? " static" : "")};";
+    }
+
+    public static string DropColumn(TableInfo table, string column) => $"ALTER TABLE {table.QualifiedName} DROP {CqlName.Quote(column)};";
+
+    public static string RenameColumn(TableInfo table, string from, string to)
+    {
+        RequireName(to, "column");
+        return $"ALTER TABLE {table.QualifiedName} RENAME {CqlName.Quote(from)} TO {CqlName.Quote(to)};";
+    }
+
+    public static string AlterOptions(TableInfo table, string comment, int ttl) =>
+        $"ALTER TABLE {table.QualifiedName} WITH comment = {CqlName.QuoteText(comment)} AND default_time_to_live = {ttl};";
+
+    /// <param name="target">Empty for a plain index, or KEYS, VALUES, ENTRIES or FULL for collections.</param>
+    public static string CreateIndex(TableInfo table, string name, string column, string target)
+    {
+        var on = target.Length > 0 ? $"{target}({CqlName.Quote(column)})" : CqlName.Quote(column);
+        return $"CREATE INDEX {(name.Length > 0 ? CqlName.Quote(name) + " " : "")}ON {table.QualifiedName} ({on});";
+    }
+
+    public static string CreateType(TypeInfo type)
+    {
+        RequireName(type.Name, "type");
+        if (type.Fields.Count == 0) throw new FormatException("Add at least one field.");
+        foreach (var f in type.Fields) RequireName(f.Name, "field");
+        return $"CREATE TYPE {CqlName.Quote(type.Keyspace, type.Name)} (\n"
+            + string.Join(",\n", type.Fields.Select(f => $"    {CqlName.Quote(f.Name)} {f.Type}")) + "\n);";
+    }
+
+    public static string Drop(string kind, string keyspace, string? name = null) =>
+        $"DROP {kind} {(name is null ? CqlName.Quote(keyspace) : CqlName.Quote(keyspace, name))};";
+
+    public static string Truncate(TableInfo table) => $"TRUNCATE {table.QualifiedName};";
+
+    /// <summary>Best-effort DDL for servers without DESCRIBE support.</summary>
+    public static string Describe(TableInfo t) => !t.IsView ? CreateTable(t)
+        : $"CREATE MATERIALIZED VIEW {t.QualifiedName} AS\n    SELECT {string.Join(", ", t.Columns.Select(c => CqlName.Quote(c.Name)))}\n"
+          + $"    FROM {CqlName.Quote(t.Keyspace, t.BaseTable!)}\n    WHERE {t.WhereClause}\n    PRIMARY KEY ({KeyClause(t)});";
+
+    // Unlike columns, keyspaces and tables become directory names, so the server restricts them even when quoted.
+    private static void RequireObjectName(string name, string what)
+    {
+        RequireName(name, what);
+        if (name.Length > 48 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+            throw new FormatException($"A {what} name can only use letters, digits and _, up to 48 characters.");
+    }
+
+    private static void RequireName(string name, string what)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new FormatException($"Enter a {what} name.");
+    }
+}

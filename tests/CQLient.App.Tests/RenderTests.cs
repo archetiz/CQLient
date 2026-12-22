@@ -1,0 +1,114 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CQLient.App.ViewModels;
+using CQLient.App.Views;
+using CQLient.Core.Charts;
+
+namespace CQLient.App.Tests;
+
+/// <summary>Renders the real windows. Set CQLIENT_SCREENSHOTS to a folder to keep the pictures.</summary>
+public class RenderTests
+{
+    internal static async Task Capture(Window window, string name)
+    {
+        for (var i = 0; i < 4; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(30); }
+        using var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Environment.GetEnvironmentVariable("CQLIENT_SCREENSHOTS") is { Length: > 0 } folder) frame.Save(Path.Combine(folder, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
+    private static T Find<T>(Window window) where T : Control => window.GetVisualDescendants().OfType<T>().First(c => c.IsEffectivelyVisible);
+
+    [AvaloniaFact]
+    public async Task Main_window_shows_every_section()
+    {
+        await using var w = await Workspace.LiveAsync();
+        var window = new MainWindow { Width = 1280, Height = 820 };
+        window.Attach(w.Main);
+        window.Show();
+        var ks = w.Main.Tree[0].Children.Single(k => k.Title == w.Keyspace);
+        ks.IsExpanded = ks.Children[0].IsExpanded = ks.Children[0].Children[1].IsExpanded = true;
+
+        await w.Main.OpenTableAsync(w.Connection, w.Table("readings"));
+        var table = (TableTabVm)w.Main.SelectedTab!;
+        await Capture(window, "1-data");
+        Assert.NotEmpty(window.GetVisualDescendants().OfType<DataGridRow>());
+        table.AddRowCommand.Execute(null);
+        table.Rows[0].Cells[0].Text = "New station";
+        table.Rows[1].Cells[2].Text = "not a number";
+        table.SelectedRows = [table.Rows[3]];
+        table.DeleteRowsCommand.Execute(null);
+        table.AddFilterCommand.Execute(null);
+        await Capture(window, "2-editing");
+
+        var sections = Find<TableTabView>(window).FindControl<TabControl>("Sections")!;
+        foreach (var (index, name) in new[] { (2, "3-structure"), (3, "4-ddl") })
+        {
+            sections.SelectedIndex = index;
+            await Task.Delay(300);
+            await Capture(window, name);
+        }
+        Assert.Contains("CREATE TABLE", table.Ddl);
+
+        var query = w.Main.OpenQuery(w.Connection, w.Keyspace, "-- Average per station\nSELECT station, avg(temperature) AS temperature, max(temperature) AS peak\nFROM readings GROUP BY station;\n\nSELECT * FROM readings WHERE station = 'Harbour' AND at > '2025-06-01';");
+        query.Tracing = true;
+        query.Caret = 30;
+        await query.RunAsync();
+        await Capture(window, "5-query");
+        var chart = query.SelectedResult!.Chart;
+        foreach (var y in chart.YColumns) y.IsSelected = true;
+        query.Panel = 1;
+        await Capture(window, "6-chart-bars");
+        query.Panel = 3;
+        await Capture(window, "7-trace");
+
+        query.Caret = query.Document.TextLength;
+        await query.RunAsync();
+        chart = query.SelectedResult!.Chart;
+        chart.X = chart.XColumns.Single(c => c.Name == "at");
+        chart.Kind = ChartKind.Line;
+        foreach (var y in chart.YColumns) y.IsSelected = y.Name == "temperature";
+        query.Panel = 1;
+        Assert.Null(chart.Problem);
+        w.Main.Theme = "Dark";
+        await Capture(window, "8-chart-line-dark");
+        chart.Kind = ChartKind.Histogram;
+        chart.X = chart.XColumns.Single(c => c.Name == "humidity");
+        await Capture(window, "9-histogram-dark");
+        w.Main.SelectedTab = table;
+        await Capture(window, "10-editing-dark");
+        table.DiscardCommand.Execute(null);
+        w.Main.Theme = "System";
+        window.Hide();
+    }
+
+    [AvaloniaFact]
+    public async Task Every_dialog_renders()
+    {
+        await using var w = await Workspace.LiveAsync();
+        var ks = w.Connection.Schema.Keyspace(w.Keyspace)!;
+        var readings = w.Table("readings");
+        var draft = new TableDialogVm(w.Connection, ks) { Name = "orders" };
+        draft.Columns[1].Name = "total";
+        DialogVm[] dialogs =
+        [
+            new ConnectionDialogVm(null, new NoSecrets()), new KeyspaceDialogVm(w.Connection) { Name = "shop" }, draft, new TypeDialogVm(w.Connection, ks),
+            new AddColumnVm(w.Connection, readings), new IndexDialogVm(w.Connection, readings), new TableOptionsVm(w.Connection, readings),
+            new RenameColumnVm(w.Connection, readings, "at"),
+            new ExportVm(new("readings", [], [], null, readings), w.Dialogs), new PasswordVm("admin", "prod"),
+            new ConfirmVm("Drop table orders?", "The table and all of its data will be deleted. This cannot be undone.", "Drop") { RequiredText = "orders", Detail = "DROP TABLE shop.orders;", IsDanger = true },
+            new ReviewVm(["INSERT INTO a (b) VALUES (1);"], () => Task.FromResult(true)), new ValueVm("tags", "{\n  \"a\": 1\n}", w.Dialogs)
+        ];
+        foreach (var vm in dialogs)
+        {
+            var window = new DialogWindow { DataContext = vm };
+            window.Show();
+            await Capture(window, "dialog-" + vm.GetType().Name);
+            Assert.True(window.Bounds.Height > 80, vm.GetType().Name);
+            window.Close();
+        }
+    }
+}

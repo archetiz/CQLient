@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=CQLient
+Comment=Browse and query ScyllaDB and Cassandra
+Exec=CQLient
+Categories=Development;Database;
+Terminal=false

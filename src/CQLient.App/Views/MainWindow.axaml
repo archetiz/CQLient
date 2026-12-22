@@ -1,0 +1,78 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:CQLient.App.ViewModels" xmlns:v="using:CQLient.App.Views"
+        x:Class="CQLient.App.Views.MainWindow" x:DataType="vm:MainVm"
+        Title="CQLient" Width="1280" Height="820" MinWidth="820" MinHeight="520" Background="{DynamicResource AppBackground}">
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:TableTabVm"><v:TableTabView /></DataTemplate>
+    <DataTemplate DataType="vm:QueryTabVm"><v:QueryTabView /></DataTemplate>
+  </Window.DataTemplates>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="bar" BorderThickness="0,1,0,0" Padding="10,4">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="muted" Text="{Binding Status}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <TextBlock Classes="label" Text="Theme" />
+          <ComboBox ItemsSource="{x:Static vm:MainVm.Themes}" SelectedItem="{Binding Theme}" MinWidth="96" AutomationProperties.Name="Theme" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid ColumnDefinitions="336,4,*">
+      <DockPanel Background="{DynamicResource Surface}">
+        <Border Classes="bar" DockPanel.Dock="Top">
+          <StackPanel Spacing="6">
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+              <Button Content="New connection…" Command="{Binding NewConnectionCommand}" />
+              <Button Content="{Binding ToggleLabel}" Command="{Binding ToggleConnectionCommand}" ToolTip.Tip="{Binding ToggleTip}" MinWidth="96" HorizontalContentAlignment="Center" />
+              <Button Content="New query" Command="{Binding NewQueryCommand}" />
+              <Button Content="Actions ▾" Name="ActionsButton" Click="ShowNodeActions" IsEnabled="{Binding CanAct}" />
+            </WrapPanel>
+            <TextBox Text="{Binding Filter}" PlaceholderText="Find connection, keyspace or table" />
+          </StackPanel>
+        </Border>
+        <Panel>
+          <TreeView Name="Tree" ItemsSource="{Binding Tree}" SelectedItem="{Binding SelectedNode}" ContextRequested="TreeContextRequested" KeyDown="TreeKeyDown">
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem" x:DataType="vm:NodeVm">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              </Style>
+              <Style Selector="StackPanel.dimmed"><Setter Property="Opacity" Value="0.65" /></Style>
+            </TreeView.Styles>
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate x:DataType="vm:NodeVm" ItemsSource="{Binding Children}">
+                <StackPanel Orientation="Horizontal" Spacing="7" Classes.dimmed="{Binding IsDimmed}" Background="Transparent">
+                  <PathIcon Data="{Binding Icon, Converter={x:Static v:IconConverter.Instance}}" Width="13" Height="13" Foreground="{DynamicResource Accent}" />
+                  <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" Text="{Binding Detail}" FontSize="11.5" VerticalAlignment="Center" />
+                </StackPanel>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+          <TextBlock Classes="muted" Text="No matches" IsVisible="{Binding HasNoMatches}" HorizontalAlignment="Center" Margin="0,24" />
+          <StackPanel IsVisible="{Binding HasNoConnections}" VerticalAlignment="Center" Margin="24" Spacing="10">
+            <TextBlock Text="No connections yet" Classes="heading" HorizontalAlignment="Center" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" TextAlignment="Center" Text="Add a ScyllaDB or Cassandra server to browse its keyspaces." />
+          </StackPanel>
+        </Panel>
+      </DockPanel>
+      <GridSplitter Grid.Column="1" Background="{DynamicResource Line}" />
+      <Panel Grid.Column="2">
+        <TabControl Name="Documents" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" Padding="0" IsVisible="{Binding !HasNoTabs}">
+          <TabControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TabVm">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <PathIcon Data="{Binding Icon, Converter={x:Static v:IconConverter.Instance}}" Width="12" Height="12" Foreground="{DynamicResource Accent}" />
+                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" />
+                <Button Classes="flat" Content="✕" FontSize="10" Foreground="{DynamicResource Muted}" Padding="4,2" ToolTip.Tip="Close tab"
+                        Command="{Binding $parent[TabControl].((vm:MainVm)DataContext).CloseTabCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+            </DataTemplate>
+          </TabControl.ItemTemplate>
+        </TabControl>
+        <StackPanel IsVisible="{Binding HasNoTabs}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+          <TextBlock Classes="heading" Text="Nothing open" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted" Text="Double-click a connection to connect, or a table to open it." />
+        </StackPanel>
+      </Panel>
+    </Grid>
+  </DockPanel>
+</Window>

@@ -1,0 +1,43 @@
+using AvaloniaEdit.Document;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CQLient.Core.Session;
+
+namespace CQLient.App.ViewModels;
+
+/// <summary>Implemented by view models that own a CQL editor.</summary>
+public interface ICqlEditorHost
+{
+    TextDocument Document { get; }
+    /// <summary>Kept up to date by the editor.</summary>
+    int Caret { get; set; }
+    string Selection { get; set; }
+    ConnectionVm Connection { get; }
+    string? Keyspace { get; }
+    /// <summary>Asks the editor to move to a failed statement.</summary>
+    event Action<int>? RevealRequested;
+}
+
+public abstract partial class TabVm(MainVm main, ConnectionVm connection) : ObservableObject
+{
+    protected MainVm Main { get; } = main;
+    public ConnectionVm Connection { get; } = connection;
+    public IDialogs Dialogs => Main.Dialogs;
+    [ObservableProperty] private string _title = "";
+    [ObservableProperty] private string? _error;
+    [ObservableProperty] private bool _isBusy;
+    public abstract string Icon { get; }
+    /// <summary>What closing this tab would lose, or null.</summary>
+    public virtual string? UnsavedWork => null;
+    public virtual void OnClosed() { }
+
+    protected ICqlSession Session => Connection.Session ?? throw new InvalidOperationException("Not connected.");
+
+    protected async Task Guard(Func<Task> action)
+    {
+        Error = null;
+        IsBusy = true;
+        try { await action(); }
+        catch (Exception e) { Error = CqlErrors.Describe(e); }
+        finally { IsBusy = false; }
+    }
+}
