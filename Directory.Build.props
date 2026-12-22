@@ -5,7 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Same number and date formats everywhere, and no ICU library needed on Linux. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Avalonia looks up a culture for each language a font names; without this every lookup throws. -->
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
     <Version>1.0.0</Version>
     <Product>CQLient</Product>
   </PropertyGroup>

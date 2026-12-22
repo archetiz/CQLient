@@ -10,6 +10,13 @@ namespace CQLient.App.Tests;
 public class WorkflowTests
 {
     [Fact]
+    public void Font_languages_resolve_without_exceptions_and_formats_stay_neutral()
+    {
+        Assert.NotNull(new System.Globalization.CultureInfo(1033)); // what Avalonia does for each font
+        Assert.Equal("1,234.5", 1234.5.ToString("N1", new System.Globalization.CultureInfo("de-DE")));
+    }
+
+    [Fact]
     public void Cell_tracks_null_edit_and_problem()
     {
         var row = new RowVm([new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("n", CqlType.Of("int"), ColumnKind.Regular)], [1, null]);
