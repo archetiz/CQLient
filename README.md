@@ -48,7 +48,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 ## Test
 
 ```
-./run-tests.sh
+dotnet test CQLient.sln --artifacts-path artifacts/test
 ```
 
 The tests are split by what they check:
@@ -57,7 +57,7 @@ The tests are split by what they check:
 - `CQLient.App.Tests`: the interface, headless, against a stand-in for the server (`FakeServer`). No Docker needed.
 - `CQLient.Integration.Tests`: what depends on a real server. Every test runs against both Cassandra (`cassandra:5.0`) and ScyllaDB (`scylladb/scylla`), in parallel. Docker must be running: Testcontainers starts the servers on random ports and removes them afterwards. The first run downloads the images.
 
-`dotnet test CQLient.sln` works too. Set `CQLIENT_SCREENSHOTS` to a folder to keep pictures of the rendered windows.
+The separate output folder keeps a running CQLient from locking the files. To run one project, name it instead of the solution, e.g. `dotnet test tests/CQLient.App.Tests`. Set `CQLIENT_SCREENSHOTS` to a folder to keep pictures of the rendered windows.
 
 ## Package
 
