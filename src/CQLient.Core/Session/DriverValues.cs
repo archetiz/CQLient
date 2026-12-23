@@ -21,6 +21,8 @@ internal static class DriverValues
         (_, TupleColumnInfo t) => new("tuple") { Args = t.Elements.Select(e => ToType(e.TypeCode, e.TypeInfo)).ToArray() },
         (_, UdtColumnInfo u) => new(u.Name.Split('.')[^1])
             { IsUdt = true, Fields = u.Fields.Select(f => (f.Name, ToType(f.TypeCode, f.TypeInfo))).ToArray() },
+        // How Cassandra describes a duration inside another type.
+        (_, CustomColumnInfo { CustomTypeName: "org.apache.cassandra.db.marshal.DurationType" }) => new("duration"),
         (_, CustomColumnInfo c) => new(c.CustomTypeName ?? "custom"),
         (ColumnTypeCode.Varchar, _) => new("text"),
         _ => new(code.ToString().ToLowerInvariant())

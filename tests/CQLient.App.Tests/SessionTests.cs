@@ -17,45 +17,21 @@ namespace CQLient.App.Tests;
 /// <summary>Saving and opening the open tabs, against a stand-in for the server.</summary>
 public class SessionTests
 {
-    private sealed class FakeSession : ICqlSession
+    private static SchemaSnapshot Shop(bool hasObjects = true) => new([new("shop", new Dictionary<string, string>(), true)
     {
-        public List<string> Executed { get; } = [];
-        /// <summary>When set, how many rows each page holds; <see cref="Gate"/> holds back all but the first.</summary>
-        public int[]? Pages { get; set; }
-        public TaskCompletionSource Gate { get; set; } = new();
-        private async Task<ResultPage> PageAsync(int[] pages, QueryRequest request, CancellationToken ct)
-        {
-            var index = request.Page?[0] ?? 0;
-            if (index > 0) await Gate.Task.WaitAsync(ct);
-            return new([new("id", CqlType.Of("int"), "shop", "people"), new("name", CqlType.Of("text"), "shop", "people")],
-                Enumerable.Range(0, pages[index]).Select(i => new object?[] { index * 1000 + i, "x" }).ToArray())
-                { NextPage = index + 1 < pages.Length ? [(byte)(index + 1)] : null };
-        }
-        public ServerInfo Server { get; } = new("ScyllaDB", "1", "test", ["dc1"]);
-        public Task<ResultPage> ExecuteAsync(QueryRequest request, CancellationToken ct = default)
-        {
-            Executed.Add(request.Cql);
-            if (Pages is { } pages) return PageAsync(pages, request, ct);
-            return Task.FromResult(new ResultPage([new("id", CqlType.Of("int"), "shop", "people"), new("name", CqlType.Of("text"), "shop", "people")], [[1, "Ada"]]));
-        }
-        public Task<SchemaSnapshot> ReadSchemaAsync(CancellationToken ct = default) => Task.FromResult(new SchemaSnapshot([new("shop", new Dictionary<string, string>(), true)
-        {
-            Tables = [new("shop", "people", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("name", CqlType.Of("text"), ColumnKind.Regular)])
-                { Indexes = HasObjects ? [new("shop", "people", "by_name", "name", "COMPOSITES")] : [] }],
-            Types = HasObjects ? [new("shop", "address", [("zip", CqlType.Of("int"))])] : []
-        }]));
-        public bool HasObjects { get; set; } = true;
-        public Task<string> DescribeAsync(string kind, string keyspace, string? name = null, CancellationToken ct = default) => Task.FromResult("");
-        public Task<TraceInfo> ReadTraceAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
-        public ValueTask DisposeAsync() => default;
-    }
+        Tables = [new("shop", "people", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("name", CqlType.Of("text"), ColumnKind.Regular)])
+            { Indexes = hasObjects ? [new("shop", "people", "by_name", "name", "COMPOSITES")] : [] }],
+        Types = hasObjects ? [new("shop", "address", [("zip", CqlType.Of("int"))])] : []
+    }]);
 
     private static readonly ConnectionProfile Profile = new() { Name = "Shop", Hosts = "db.example" };
 
     /// <summary>A freshly started app that knows the connection but has not connected.</summary>
-    private static (MainVm Main, ScriptedDialogs Dialogs, FakeSession Server) Start(string folder, ConnectionProfile? profile = null)
+    private static (MainVm Main, ScriptedDialogs Dialogs, FakeServer Server) Start(string folder, ConnectionProfile? profile = null)
     {
-        var (storage, dialogs, server) = (new AppStorage(folder), new ScriptedDialogs(), new FakeSession());
+        var (storage, dialogs, server) = (new AppStorage(folder), new ScriptedDialogs(), new FakeServer(Shop()));
+        server.Rows["people"] = [[1, "Ada"]];
+        server.Reply("WHERE id = 1", server.Rows["people"]);
         storage.SaveProfiles([profile ?? Profile]);
         var main = new MainVm(storage, dialogs, new NoSecrets());
         main.Connections[0].Connector = (_, _) => Task.FromResult<ICqlSession>(server);
@@ -209,7 +185,7 @@ public class SessionTests
 
         // Those that are gone are reported; the rest still opens.
         var (other, otherDialogs, server) = Start(folder);
-        server.HasObjects = false;
+        server.Schema = Shop(hasObjects: false);
         await other.OpenSessionAsync();
         Assert.Single(other.Tabs);
         var message = ((ConfirmVm)otherDialogs.Shown.Single()).Message;
@@ -355,7 +331,7 @@ public class SessionTests
 
         // A file must not be able to run anything but a SELECT; a missing table does not stop the rest.
         dialogs.Shown.Clear();
-        server.Executed.Clear();
+        server.Requests.Clear();
         var session = SavedSession.Load(Write(good));
         var table = (SavedTableTab)session.Tabs[1];
         (session with { Tabs = [table with { Executed = "TRUNCATE shop.people" }, table with { Table = "gone" }, session.Tabs[0]], SelectedTab = 50 }).Save(path);
@@ -390,16 +366,14 @@ public class SessionTests
         // The window keeps the tabs on its own, and asks before closing with changes.
         main.OpenQuery(main.Connections[0], null, "");
         var kept = Path.Combine(folder, "last-session.json");
-        for (var i = 0; i < 300 && !(File.Exists(kept) && SavedSession.Load(kept).Tabs.Count == 2); i++) { await Settle(); }
-        Assert.Equal(2, SavedSession.Load(kept).Tabs.Count);
+        await Until(() => File.Exists(kept) && SavedSession.Load(kept).Tabs.Count == 2);
         dialogs.Answer = _ => false;
         window.Close();
         await Settle();
         Assert.True(window.IsVisible);
         dialogs.Answer = d => { d.Alternate(); return true; };
         window.Close();
-        for (var i = 0; i < 50 && window.IsVisible; i++) await Settle();
-        Assert.False(window.IsVisible);
+        await Until(() => !window.IsVisible);
 
         var (next, _, _) = Start(folder);
         window = new MainWindow { Width = 820, Height = 520 };

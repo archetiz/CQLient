@@ -44,44 +44,49 @@ public class WorkflowTests
     [AvaloniaFact]
     public async Task Rows_can_be_added_edited_and_deleted()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
         tab.AddRowCommand.Execute(null);
         (tab.Rows[0].Cells[0].Text, tab.Rows[0].Cells[2].Text) = ("1", "O'Brien");
         Assert.NotNull(tab.UnsavedWork);
+        w.Server.Reply("INSERT", () => w.Server.Rows["people"] = [[1, null, "O'Brien"]]);
         await tab.ReviewAsync();
         Assert.Null(tab.Error);
         Assert.Contains("'O''Brien'", ((ReviewVm)w.Dialogs.Shown.Last()).Text);
         Assert.Equal(("O'Brien", 0), (tab.Rows.Single().Cells[2].Text, tab.PendingCount));
 
+        Assert.Contains("INSERT INTO demo.people (id, name) VALUES (1, 'O''Brien');", w.Server.Executed);
+
         tab.Rows[0].Cells[1].Text = "a@example.org";
         tab.Rows[0].Cells[2].SetNull();
         tab.UseConditions = true;
+        w.Server.ReplyApplied(" IF EXISTS", true);
         await tab.ReviewAsync();
-        Assert.True(tab.Rows[0].Cells[2].IsNull);
+        Assert.Contains("UPDATE demo.people SET email = 'a@example.org', name = null WHERE id = 1 IF EXISTS;", w.Server.Executed);
+        Assert.Equal(0, tab.PendingCount);
 
-        // The row disappears behind our back: a conditional edit must report that, not recreate it.
-        await w.Run($"DELETE FROM {w.Keyspace}.people WHERE id = 1");
+        // The row disappears behind our back: that must be reported, and the edit kept.
+        w.Server.ReplyApplied(" IF EXISTS", false);
         tab.Rows[0].Cells[2].Text = "ghost";
         await tab.ReviewAsync();
         Assert.Contains("did not meet", w.Dialogs.Shown.Last().Error);
         Assert.Equal(1, tab.PendingCount);
-        Assert.Empty((await w.Run($"SELECT * FROM {w.Keyspace}.people")).Rows);
 
         tab.DiscardCommand.Execute(null);
-        await w.Run($"INSERT INTO {w.Keyspace}.people (id) VALUES (2)");
-        await tab.RefreshAsync();
+        tab.UseConditions = false;
         tab.SelectedRows = [tab.Rows[0]];
         tab.DeleteRowsCommand.Execute(null);
+        w.Server.Reply("DELETE FROM demo.people WHERE id = 1;", () => w.Server.Rows["people"] = []);
         await tab.ReviewAsync();
-        Assert.Empty((await w.Run($"SELECT * FROM {w.Keyspace}.people")).Rows);
+        Assert.Empty(tab.Rows);
+        Assert.Equal(0, tab.PendingCount);
     }
 
     [AvaloniaFact]
     public async Task Paging_filters_and_export_work_together()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         await w.Main.OpenTableAsync(w.Connection, w.Table("readings"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
         Assert.Equal(100, tab.Rows.Count);
@@ -100,6 +105,7 @@ public class WorkflowTests
         await tab.ApplyFiltersAsync();
         Assert.Contains("Expected a whole number", tab.Error);
         (tab.Filters[0].Operator, tab.Filters[0].Value) = (">", "80");
+        w.Server.Reply("WHERE humidity > 80 ALLOW FILTERING", Workspace.Readings().Where(r => (int)r[2]! > 80).ToArray());
         await tab.ApplyFiltersAsync();
         Assert.Contains("ALLOW FILTERING", ((ConfirmVm)w.Dialogs.Shown.Single()).Detail);
         var matching = tab.Rows.Count;
@@ -115,10 +121,13 @@ public class WorkflowTests
     [AvaloniaFact]
     public async Task Queries_run_with_history_errors_and_tab_local_keyspace()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
+        w.Server.Reply("GROUP BY station", [["Harbour", 14.4], ["Hilltop", 16.4], ["Riverside", 18.4]], new("station", CqlType.Of("text")), new("mean", CqlType.Of("double")));
+        w.Server.Reply("SELEC nope", () => throw new InvalidOperationException("line 1:0 no viable alternative"));
         var tab = w.Main.OpenQuery(w.Connection, null, $"USE {w.Keyspace};\nSELECT * FROM people;\nSELECT station, avg(temperature) AS mean FROM readings GROUP BY station;\nSELEC nope;\nSELECT * FROM people;");
         await tab.RunAllAsync();
         Assert.Equal(w.Keyspace, tab.Keyspace);
+        Assert.All(w.Server.Requests, r => Assert.Equal(w.Keyspace, r.Keyspace)); // USE itself is not sent
         Assert.Equal(2, tab.Results.Count);
         Assert.Equal(2, tab.Panel);
         Assert.Single(tab.Messages, m => m.IsError);
@@ -138,31 +147,34 @@ public class WorkflowTests
         w.Dialogs.Answer = _ => false;
         tab.Document.Text = "DROP TABLE people";
         await tab.RunAllAsync();
-        Assert.NotNull((await w.Connection.Session!.ReadSchemaAsync()).Table(w.Keyspace, "people"));
+        Assert.DoesNotContain(w.Server.Executed, c => c.StartsWith("DROP"));
     }
 
     [AvaloniaFact]
     public async Task Schema_can_be_created_altered_and_dropped()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         var ks = w.Connection.Schema.Keyspace(w.Keyspace)!;
         var create = new TableDialogVm(w.Connection, ks);
         Assert.Contains("table name", create.Hint);
         (create.Name, create.Columns[1].Name, create.Columns[1].Type) = ("made", "labels", "map<text, int>");
         Assert.Contains("labels map<text, int>", create.Preview);
+        TableInfo made = new(w.Keyspace, "made", [new("id", CqlType.Of("uuid"), ColumnKind.PartitionKey), new("labels", CqlType.Parse("map<text, int>"), ColumnKind.Regular)]);
+        w.Server.Reply("CREATE TABLE demo.made", () => w.Server.Add(made));
         Assert.True(await w.Dialogs.ShowAsync(create));
+        Assert.Equal(create.Preview, w.Server.Executed.Last());
         Assert.True(await w.Dialogs.ShowAsync(new AddColumnVm(w.Connection, w.Table("made")) { Name = "extra", Type = "int" }));
         Assert.True(await w.Dialogs.ShowAsync(new IndexDialogVm(w.Connection, w.Table("made")) { Column = w.Table("made").Column("labels")!, Target = "KEYS", Name = "by_label" }));
-        Assert.Equal("by_label", w.Table("made").Indexes.Single().Name);
-        Assert.NotNull(w.Table("made").Column("extra"));
+        Assert.Equal(["ALTER TABLE demo.made ADD extra int;", "CREATE INDEX by_label ON demo.made (KEYS(labels));"], w.Server.Executed.TakeLast(2));
 
         // A rejected statement keeps the form open with the server's message.
+        w.Server.Reply("CREATE TABLE demo.people", () => throw new InvalidOperationException("Table people already exists"));
         var clash = new TableDialogVm(w.Connection, ks) { Name = "people" };
         clash.Columns[1].Name = "x";
         Assert.False(await w.Dialogs.ShowAsync(clash));
         Assert.Contains("exist", clash.Error);
 
-        var made = w.Table("made");
+        w.Server.Reply("DROP TABLE demo.made;", () => w.Server.Change(k => k with { Tables = k.Tables.Where(t => t.Name != "made").ToArray() }));
         NodeAction Drop() => w.Main.ActionsFor(new NodeVm(NodeKind.Table, "made", w.Connection) { Keyspace = ks, Table = made }).Single(a => a.Label.StartsWith("Drop"));
         await Drop().Run(); // the name was not typed
         Assert.NotNull(w.Table("made"));
@@ -174,7 +186,7 @@ public class WorkflowTests
     [AvaloniaFact]
     public async Task Views_can_be_created_from_a_table()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         NodeAction New(TableInfo t) => w.Main.ActionsFor(new NodeVm(t.IsView ? NodeKind.View : NodeKind.Table, t.Name, w.Connection) { Keyspace = w.Connection.Schema.Keyspace(t.Keyspace), Table = t })
             .Single(a => a.Label == "New materialized view…");
         w.Dialogs.Answer = d =>
@@ -192,22 +204,24 @@ public class WorkflowTests
             view.MoveUpCommand.Execute(Column("at")); // sorted by time before station
             return true;
         };
+        TableInfo made = new(w.Keyspace, "by_humidity", w.Table("readings").Columns) { BaseTable = "readings" };
+        w.Server.Reply("CREATE MATERIALIZED VIEW", () => w.Server.Change(k => k with { Views = [made] }));
         await New(w.Table("readings")).Run();
         Assert.Null(w.Dialogs.Shown.Single().Error);
-        var made = w.Table("by_humidity");
-        Assert.Equal("readings", made.BaseTable);
-        Assert.Equal([("humidity", false), ("at", true), ("station", false)], made.KeyColumns.Select(c => (c.Name, c.Descending)));
-        Assert.Null(made.Column("note"));
-        Assert.NotNull(made.Column("tags"));
+        var cql = w.Server.Executed.Last();
+        Assert.Contains("PRIMARY KEY (humidity, at, station)", cql);
+        Assert.Contains("CLUSTERING ORDER BY (at DESC, station ASC)", cql);
+        Assert.Contains("tags", cql);
+        Assert.DoesNotContain("note", cql);
 
-        Assert.False(New(made).IsEnabled);
+        Assert.False(New(w.Table("by_humidity")).IsEnabled);
         Assert.False(New(w.Connection.Schema.Table("system", "local")!).IsEnabled);
     }
 
     [AvaloniaFact]
     public async Task System_tables_are_read_only_and_tree_filter_finds_tables()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         await w.Main.OpenTableAsync(w.Connection, w.Connection.Schema.Table("system", "local")!);
         var tab = (TableTabVm)w.Main.SelectedTab!;
         Assert.Null(tab.Error);

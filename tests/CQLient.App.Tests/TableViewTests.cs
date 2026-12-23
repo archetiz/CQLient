@@ -9,6 +9,7 @@ using CQLient.App.ViewModels;
 using CQLient.App.Views;
 using CQLient.Core.Cql;
 using CQLient.Core.Schema;
+using CQLient.Core.Session;
 using static CQLient.App.Tests.InteractionTests;
 
 namespace CQLient.App.Tests;
@@ -46,8 +47,8 @@ public class TableViewTests
     {
         var (w, window) = await OpenAsync();
         await using var _ = w;
-        await w.Run($"CREATE TABLE {w.Keyspace}.items (id uuid PRIMARY KEY, name text)");
-        await Task.WhenAll(Enumerable.Range(0, 90).Select(i => w.Run($"INSERT INTO {w.Keyspace}.items (id, name) VALUES (uuid(), 'item {i}')")));
+        w.Server.Add(new(w.Keyspace, "items", [new("id", CqlType.Of("uuid"), ColumnKind.PartitionKey), new("name", CqlType.Of("text"), ColumnKind.Regular)]));
+        w.Server.Rows["items"] = Enumerable.Range(0, 90).Select(i => new object?[] { Guid.NewGuid(), $"item {i}" }).ToArray();
         await w.Connection.ReloadSchemaAsync();
         await w.Main.OpenTableAsync(w.Connection, w.Table("items"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
@@ -76,19 +77,23 @@ public class TableViewTests
         Assert.False(tab.Rows[1].Cells[0].CanGenerate || added.Cells[1].CanGenerate);
         added.Cells[1].Text = "made here";
         await tab.ReviewAsync();
-        Assert.Null(tab.Error);
-        Assert.Single(tab.Rows, r => r.Cells[1].Text == "made here");
+        Assert.Equal((null, 0), (tab.Error, tab.PendingCount));
+        Assert.Contains($"INSERT INTO demo.items (id, name) VALUES ({added.Cells[0].Text}, 'made here');", w.Server.Executed);
         window.Hide();
     }
 
     [AvaloniaFact]
     public async Task Query_above_the_grid_is_edited_and_run()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         await w.Main.OpenTableAsync(w.Connection, w.Table("readings"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
         Assert.Equal($"SELECT * FROM {w.Keyspace}.readings;", tab.Document.Text);
         Assert.True(tab.IsEditable);
+        w.Server.Reply("WHERE station = 'Hilltop'", Workspace.Readings("Hilltop").ToArray());
+        ResultColumn Text(string name) => new(name, CqlType.Of("text"), w.Keyspace, "readings");
+        w.Server.Reply("note AS tags", [], Text("station"), Text("at"), Text("tags"));
+        w.Server.Reply("count(*)", [["Harbour", 40L]], Text("station"), new("count", CqlType.Of("bigint")));
         async Task Run(string text) { tab.Document.Text = text; tab.Caret = 0; await tab.RunAsync(); }
 
         // A partial result that includes the key can still be edited, and other columns are left alone.
@@ -96,8 +101,9 @@ public class TableViewTests
         Assert.Equal((5, true, 3), (tab.Rows.Count, tab.IsEditable, tab.Columns.Count));
         tab.Rows[0].Cells[2].Text = "99";
         await tab.ReviewAsync();
-        Assert.Null(tab.Error);
-        Assert.Equal("99", tab.Rows[0].Cells[2].Text);
+        Assert.Equal((null, 0, 5), (tab.Error, tab.PendingCount, tab.Rows.Count));
+        Assert.Equal(["UPDATE demo.readings SET humidity = 99 WHERE station = 'Hilltop' AND at = '2025-06-02 15:00:00.000Z';",
+            "SELECT station, at, humidity FROM readings WHERE station = 'Hilltop' LIMIT 5"], w.Server.Executed.TakeLast(2)); // written, then read again
         await tab.CountRowsAsync();
         Assert.Equal(("5 rows", 5m), (tab.Count, tab.Limit));
 
@@ -117,6 +123,7 @@ public class TableViewTests
 
         await Run("DELETE FROM readings WHERE station = 'Hilltop'");
         Assert.Contains("Only SELECT", tab.Error);
+        Assert.DoesNotContain(w.Server.Executed, c => c.StartsWith("DELETE"));
 
         // The filter bar writes into the same query; a hand-written one then clears it.
         tab.AddFilterCommand.Execute(null);
@@ -128,8 +135,7 @@ public class TableViewTests
         Assert.Equal("40 rows", tab.Count);
         await Run("SELECT * FROM readings");
         Assert.Empty(tab.Filters);
-        for (var i = 0; i < 100 && !tab.HasNext; i++) await Task.Delay(20); // found out after the rows are shown
-        Assert.True(tab.HasNext);
+        await Until(() => tab.HasNext); // found out after the rows are shown
     }
 
     [AvaloniaFact]
@@ -138,7 +144,7 @@ public class TableViewTests
         var (w, window) = await OpenAsync();
         await using var _ = w;
         var wide = new string('W', 60);
-        await w.Run($"INSERT INTO {w.Keyspace}.people (id, name, email) VALUES (1, 'x', '{wide}')");
+        w.Server.Rows["people"] = [[1, wide, "x"]];
         await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
         await Settle();
         var grid = window.GetVisualDescendants().OfType<DataGrid>().First(g => g.IsEffectivelyVisible);

@@ -7,41 +7,12 @@ using CQLient.Core.Session;
 
 namespace CQLient.Integration.Tests;
 
-/// <summary>Creates a private keyspace on the server named by CQLIENT_TEST_ENDPOINT and drops it afterwards.</summary>
-public sealed class LiveServer : IAsyncLifetime
-{
-    public static readonly string? Endpoint = Environment.GetEnvironmentVariable("CQLIENT_TEST_ENDPOINT");
-    public string Keyspace { get; } = "cqlient_test_" + Guid.NewGuid().ToString("N")[..12];
-    private CqlSession? _session;
-    public CqlSession Session
-    {
-        get
-        {
-            Assert.SkipWhen(_session is null, "Set CQLIENT_TEST_ENDPOINT (host:port) to run live tests.");
-            return _session!;
-        }
-    }
+// Separate classes, so xUnit runs the two servers in parallel.
+public sealed class CassandraTests(CassandraServer live) : LiveTests(live), IClassFixture<CassandraServer>;
+public sealed class ScyllaDbTests(ScyllaDbServer live) : LiveTests(live), IClassFixture<ScyllaDbServer>;
 
-    public async ValueTask InitializeAsync()
-    {
-        if (string.IsNullOrEmpty(Endpoint)) return;
-        _session = await CqlSession.ConnectAsync(new ConnectionProfile { Hosts = Endpoint }, null);
-        var dcs = _session.Server.Datacenters.ToDictionary(d => d, _ => 1);
-        // This ScyllaDB build has no counters, views or indexes on tablets, so test them on vnodes.
-        await Run(DdlBuilder.Keyspace(Keyspace, dcs, 1, true, _session.Server.IsScylla ? TabletMode.Disabled : TabletMode.ServerDefault));
-    }
-
-    public Task<ResultPage> Run(string cql) => Session.ExecuteAsync(new(cql) { Keyspace = cql.Contains("KEYSPACE") ? null : Keyspace });
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_session is null) return;
-        await _session.ExecuteAsync(new($"DROP KEYSPACE IF EXISTS {Keyspace}"));
-        await _session.DisposeAsync();
-    }
-}
-
-public class LiveTests(LiveServer live) : IClassFixture<LiveServer>
+/// <summary>Every test here runs against each server above.</summary>
+public abstract class LiveTests(LiveServer live)
 {
     private async Task<TableInfo> Table(string name) => (await live.Session.ReadSchemaAsync()).Table(live.Keyspace, name)!;
 
@@ -116,8 +87,14 @@ public class LiveTests(LiveServer live) : IClassFixture<LiveServer>
         var rows = (await live.Run("SELECT ck, s, v FROM edits")).Rows;
         Assert.Equal(["2|shared|v", "1|shared|new"], rows.Select(r => $"{r[0]}|{r[1]}|{r[2]}"));
 
+        await live.Run(MutationBuilder.Update(table, key, new Dictionary<string, string?> { ["v"] = null }).Single());
+        Assert.Null((await live.Run("SELECT v FROM edits WHERE pk = 1 AND ck = 1")).Rows.Single()[0]);
+
+        // Conditional edits of a row that is gone report that and do not bring it back.
         key["ck"] = "99";
+        Assert.False((await live.Run(MutationBuilder.Update(table, key, new Dictionary<string, string?> { ["v"] = "'ghost'" }, ifExists: true).Single())).Applied);
         Assert.False((await live.Run(MutationBuilder.Delete(table, key, ifExists: true))).Applied);
+        Assert.Equal(2, (await live.Run("SELECT * FROM edits")).Rows.Count);
         key["ck"] = "1";
         await live.Run(MutationBuilder.Delete(table, key));
         Assert.Single((await live.Run("SELECT * FROM edits")).Rows);
@@ -144,6 +121,71 @@ public class LiveTests(LiveServer live) : IClassFixture<LiveServer>
         await live.Run("TRUNCATE many");
         await Task.WhenAll(statements.Take(20).Select(s => live.Run(s.Text)));
         Assert.Equal(20L, (await live.Run("SELECT COUNT(*) FROM many")).Rows[0][0]);
+    }
+
+    [Fact]
+    public async Task Filtered_rows_are_limited_counted_grouped_and_exported()
+    {
+        await live.Run("CREATE TABLE readings (station text, at timestamp, humidity int, PRIMARY KEY (station, at)) WITH CLUSTERING ORDER BY (at DESC)");
+        await Task.WhenAll(from station in new[] { "Harbour", "Hilltop", "Riverside" } from h in Enumerable.Range(0, 40)
+                           select live.Run($"INSERT INTO readings (station, at, humidity) VALUES ('{station}', '2025-06-{1 + h / 24:00} {h % 24:00}:00:00Z', {60 + h})"));
+        var table = await Table("readings");
+        async Task<int> Count(string cql) => (await live.Session.ExecutePagesAsync(new(cql) { Keyspace = live.Keyspace, PageSize = 7 }).ToListAsync()).Sum(p => p.Rows.Count);
+
+        var byKey = SelectBuilder.Select(table, [new(table.Column("station")!, "=", "Harbour")]);
+        var scan = SelectBuilder.Select(table, [new(table.Column("humidity")!, ">", "80")], allowFiltering: true);
+        foreach (var (cql, rows) in new[] { (byKey, 40), (scan, 57), (SelectText.WithLimit(byKey, 9), 9), (SelectText.WithLimit(scan, 9), 9) })
+        {
+            Assert.Equal(rows, await Count(cql));
+            Assert.Equal(rows, await Count(SelectText.ForCounting(cql, table)));
+        }
+
+        using var stream = new MemoryStream();
+        Assert.Equal(57, await Exporter.WriteAsync(stream, live.Session.ExecutePagesAsync(new(scan) { PageSize = 7 }), new(ExportFormat.Csv)));
+        var lines = Encoding.UTF8.GetString(stream.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal((58, "station,at,humidity"), (lines.Length, lines[0].Trim()));
+
+        var grouped = await live.Run("SELECT station, max(humidity) AS peak FROM readings GROUP BY station");
+        Assert.Equal(["station", "peak"], grouped.Columns.Select(c => c.Name));
+        Assert.Equal([99, 99, 99], grouped.Rows.Select(r => r[1]));
+    }
+
+    [Fact]
+    public async Task Editable_results_are_recognised_from_what_the_server_reports()
+    {
+        await live.Run("CREATE TABLE edited (pk int, ck int, a text, b text, PRIMARY KEY (pk, ck))");
+        await live.Run("CREATE TABLE other (pk int, ck int, a text, b text, PRIMARY KEY (pk, ck))");
+        await live.Run("INSERT INTO edited (pk, ck, a) VALUES (1, 1, 'x')");
+        var schema = await live.Session.ReadSchemaAsync();
+        var table = schema.Table(live.Keyspace, "edited")!;
+        foreach (var (cql, reason) in new[]
+        {
+            ("SELECT * FROM edited", null), ("SELECT ck, a, pk FROM edited WHERE pk = 1 LIMIT 5", null), ("SELECT pk, a FROM edited", "select ck too"),
+            ("SELECT pk, ck, a AS b FROM edited", "renamed"), ("SELECT pk, ck, count(*) FROM edited", "calculated"), ("SELECT pk, ck, writetime(a) FROM edited", "calculated"),
+            ("SELECT * FROM other", "does not read edited")
+        })
+        {
+            var blocker = SelectText.EditBlocker(cql, (await live.Run(cql)).Columns, table, CqlCompletion.FindTable(cql, schema, live.Keyspace));
+            if (reason is null) Assert.Null(blocker); else Assert.Contains(reason, blocker);
+        }
+
+        var local = schema.Table("system", "local")!;
+        Assert.True(local.IsReadOnly);
+        Assert.Single((await live.Run(SelectBuilder.Select(local, []))).Rows);
+    }
+
+    [Fact]
+    public async Task Each_request_uses_its_own_keyspace()
+    {
+        await live.Run("CREATE TABLE mine (id int PRIMARY KEY)");
+        Task<ResultPage> In(string? keyspace, string cql) => live.Session.ExecuteAsync(new(cql) { Keyspace = keyspace });
+        for (var i = 0; i < 2; i++) // switching back and forth
+        {
+            Assert.Empty((await In(live.Keyspace, "SELECT * FROM mine")).Rows);
+            Assert.NotEmpty((await In("system_schema", "SELECT * FROM keyspaces")).Rows);
+        }
+        await Assert.ThrowsAnyAsync<Exception>(() => In("system_schema", "SELECT * FROM mine"));
+        await Assert.ThrowsAnyAsync<Exception>(() => In(null, "SELECT * FROM mine"));
     }
 
     [Fact]
@@ -189,7 +231,7 @@ public class LiveTests(LiveServer live) : IClassFixture<LiveServer>
         var read = schema.Table(ks, "OddName")!;
         Assert.Equal(["Odd col", "b", "position", "st", "addr", "tags"], read.Columns.Select(c => c.Name));
         Assert.Equal(("changed", 60), (read.Comment, read.DefaultTtl));
-        Assert.Equal("odd_view", schema.Keyspace(ks)!.Views.Single().Name);
+        Assert.Contains(schema.Keyspace(ks)!.Views, v => v.Name == "odd_view");
         Assert.Equal("OddName", schema.Table(ks, "odd_view")!.BaseTable);
 
         Assert.Contains("CREATE TABLE", await live.Session.DescribeAsync("TABLE", ks, "OddName"));
@@ -204,6 +246,30 @@ public class LiveTests(LiveServer live) : IClassFixture<LiveServer>
         await live.Run(DdlBuilder.Drop("TABLE", ks, "OddName"));
         await live.Run(DdlBuilder.Drop("TYPE", ks, "Addr"));
         await live.Run(DdlBuilder.Keyspace(ks, live.Session.Server.Datacenters.ToDictionary(d => d, _ => 1), 1, false, alter: true));
+    }
+
+    [Fact]
+    public async Task Generated_views_indexes_and_type_uses_are_read_back()
+    {
+        await live.Run("CREATE TYPE address (street text, zip int)");
+        await live.Run("CREATE TYPE contact (home frozen<address>)");
+        await live.Run("CREATE TABLE shops (city text, opened timestamp, size int, note text, labels map<text, int>, places list<frozen<address>>, PRIMARY KEY (city, opened)) WITH CLUSTERING ORDER BY (opened DESC)");
+        var shops = await Table("shops");
+        await live.Run(DdlBuilder.CreateIndex(shops, "by_label", "labels", "KEYS"));
+        ColumnInfo Column(string name, ColumnKind kind) => shops.Column(name)! with { Kind = kind };
+        await live.Run(DdlBuilder.CreateView(shops, "by_size", [Column("size", ColumnKind.PartitionKey), Column("opened", ColumnKind.Clustering), Column("city", ColumnKind.Clustering), shops.Column("labels")!]));
+
+        var keyspace = (await live.Session.ReadSchemaAsync()).Keyspace(live.Keyspace)!;
+        var view = keyspace.Views.Single(v => v.Name == "by_size");
+        Assert.Equal("shops", view.BaseTable);
+        Assert.Equal([("size", false), ("opened", true), ("city", false)], view.KeyColumns.Select(c => (c.Name, c.Descending)));
+        Assert.Equal(["labels"], view.Columns.Where(c => !c.IsKey).Select(c => c.Name));
+        Assert.Equal("by_label", keyspace.Tables.Single(t => t.Name == "shops").Indexes.Single().Name);
+        Assert.Equal(["places"], keyspace.Tables.Single(t => t.Name == "shops").Columns.Where(c => c.Type.Uses("address")).Select(c => c.Name));
+        Assert.True(keyspace.Types.Single(t => t.Name == "contact").Fields.Single().Type.Uses("address"));
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => live.Run(DdlBuilder.CreateTable(shops)));
+        Assert.Contains("exist", CqlErrors.Describe(error));
     }
 
     [Fact]

@@ -1,11 +1,11 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CQLient.App.ViewModels;
 using CQLient.App.Views;
 using CQLient.Core.Charts;
+using CQLient.Core.Cql;
 
 namespace CQLient.App.Tests;
 
@@ -14,7 +14,7 @@ public class RenderTests
 {
     internal static async Task Capture(Window window, string name)
     {
-        for (var i = 0; i < 4; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(30); }
+        await InteractionTests.Settle();
         using var frame = window.CaptureRenderedFrame();
         Assert.NotNull(frame);
         if (Environment.GetEnvironmentVariable("CQLIENT_SCREENSHOTS") is { Length: > 0 } folder) frame.Save(Path.Combine(folder, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
@@ -25,7 +25,9 @@ public class RenderTests
     [AvaloniaFact]
     public async Task Main_window_shows_every_section()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
+        w.Server.Reply("GROUP BY station", [["Harbour", 14.4, 20.0], ["Hilltop", 16.4, 22.0], ["Riverside", 18.4, 24.0]],
+            new("station", CqlType.Of("text"), w.Keyspace, "readings"), new("temperature", CqlType.Of("double")), new("peak", CqlType.Of("double")));
         var window = new MainWindow { Width = 1280, Height = 820 };
         window.Attach(w.Main);
         window.Show();
@@ -48,7 +50,7 @@ public class RenderTests
         foreach (var (index, name) in new[] { (2, "3-structure"), (3, "4-ddl") })
         {
             sections.SelectedIndex = index;
-            await Task.Delay(300);
+            if (name == "4-ddl") await InteractionTests.Until(() => table.Ddl.Length > 0); // read when first shown
             await Capture(window, name);
         }
         Assert.Contains("CREATE TABLE", table.Ddl);
@@ -88,7 +90,7 @@ public class RenderTests
     [AvaloniaFact]
     public async Task Every_dialog_renders()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         var ks = w.Connection.Schema.Keyspace(w.Keyspace)!;
         var readings = w.Table("readings");
         var draft = new TableDialogVm(w.Connection, ks) { Name = "orders" };

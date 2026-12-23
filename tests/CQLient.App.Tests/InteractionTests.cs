@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -8,15 +10,32 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using CQLient.App.ViewModels;
 using CQLient.App.Views;
+using CQLient.Core.Cql;
+using CQLient.Core.Schema;
 
 namespace CQLient.App.Tests;
 
 /// <summary>Drives the real controls with mouse and keyboard.</summary>
 public class InteractionTests
 {
+    /// <summary>Lets the window finish everything already under way: events, layout and rendering. For work that takes real time, use <see cref="Until"/>.</summary>
     internal static async Task Settle()
     {
-        for (var i = 0; i < 4; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(20); }
+        // Several rounds, because layout and rendering can queue more work.
+        for (var i = 0; i < 4; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Yield(); }
+    }
+
+    /// <summary>Waits for something that happens on its own time, such as a timer or a file being written.</summary>
+    internal static async Task Until(Func<bool> done, [CallerArgumentExpression(nameof(done))] string? what = null)
+    {
+        var clock = Stopwatch.StartNew();
+        await Settle();
+        while (!done())
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"Still waiting for: {what}");
+            await Task.Delay(5);
+            await Settle();
+        }
     }
 
     internal static async Task Click(Window window, Visual target, MouseButton button = MouseButton.Left, int times = 1)
@@ -36,7 +55,7 @@ public class InteractionTests
 
     internal static async Task<(Workspace, MainWindow)> OpenAsync()
     {
-        var w = await Workspace.LiveAsync();
+        var w = await Workspace.ConnectedAsync();
         var window = new MainWindow { Width = 1280, Height = 820 };
         window.Attach(w.Main);
         window.Show();
@@ -52,7 +71,7 @@ public class InteractionTests
     {
         var (w, window) = await OpenAsync();
         await using var _ = w;
-        await w.Run($"INSERT INTO {w.Keyspace}.people (id, name, email) VALUES (1, 'Ada', 'ada@example.org')");
+        w.Server.Rows["people"] = [[1, "ada@example.org", "Ada"]];
         await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
         await Settle();
@@ -107,7 +126,7 @@ public class InteractionTests
         await Press(window, PhysicalKey.Escape);
         tab.Document.Text = "SELECT * FROM readings";
         await Press(window, PhysicalKey.Enter, RawInputModifiers.Control);
-        for (var i = 0; i < 100 && (tab.IsBusy || tab.Results.Count == 0); i++) await Task.Delay(50);
+        await Until(() => !tab.IsBusy && tab.Results.Count > 0);
         Assert.Equal(100, tab.Results.Single().Rows.Count);
         Assert.Equal("SELECT * FROM readings", tab.Document.Text);
         window.Hide();
@@ -122,7 +141,7 @@ public class InteractionTests
         await Settle();
         TreeViewItem Node() => window.GetVisualDescendants().OfType<TreeViewItem>().First(i => i.DataContext is NodeVm { Kind: NodeKind.Table } n && n.Keyspace!.Name == w.Keyspace);
         await Click(window, Node().GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "people"), times: 2);
-        for (var i = 0; i < 100 && w.Main.SelectedTab is not { IsBusy: false }; i++) await Task.Delay(50);
+        await Until(() => w.Main.SelectedTab is { IsBusy: false });
         Assert.Equal("people", Assert.IsType<TableTabVm>(w.Main.SelectedTab).Table.Name);
         await Click(window, Node().GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "people"), MouseButton.Right);
         Assert.Equal("people", w.Main.SelectedNode!.Title);
@@ -135,11 +154,15 @@ public class InteractionTests
     {
         var (w, window) = await OpenAsync();
         await using var _ = w;
-        await w.Run($"CREATE TYPE {w.Keyspace}.zz_address (street text, zip int)");
-        await w.Run($"CREATE TYPE {w.Keyspace}.zz_contact (home frozen<zz_address>)");
-        await w.Run($"CREATE TABLE {w.Keyspace}.zz_shops (id int PRIMARY KEY, name text, places list<frozen<zz_address>>)");
-        await w.Run($"CREATE INDEX zz_by_name ON {w.Keyspace}.zz_shops (name)");
-        await w.Run($"CREATE MATERIALIZED VIEW {w.Keyspace}.zz_names AS SELECT id, name FROM {w.Keyspace}.zz_shops WHERE name IS NOT NULL AND id IS NOT NULL PRIMARY KEY (name, id)");
+        ColumnInfo id = new("id", CqlType.Of("int"), ColumnKind.PartitionKey), name = new("name", CqlType.Of("text"), ColumnKind.Regular);
+        var shops = new TableInfo(w.Keyspace, "zz_shops", [id, name, new("places", CqlType.Parse("list<frozen<zz_address>>"), ColumnKind.Regular)])
+            { Indexes = [new(w.Keyspace, "zz_shops", "zz_by_name", "name", "COMPOSITES")] };
+        w.Server.Change(k => k with
+        {
+            Tables = [.. k.Tables, shops],
+            Views = [new(w.Keyspace, "zz_names", [name with { Kind = ColumnKind.PartitionKey }, id with { Kind = ColumnKind.Clustering }]) { BaseTable = "zz_shops" }],
+            Types = [new(w.Keyspace, "zz_address", [("street", CqlType.Of("text")), ("zip", CqlType.Of("int"))]), new(w.Keyspace, "zz_contact", [("home", CqlType.Parse("frozen<zz_address>"))])]
+        });
         await w.Connection.ReloadSchemaAsync();
         w.Main.Filter = "zz_";
         await Settle();
@@ -147,7 +170,7 @@ public class InteractionTests
             .GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
         async Task<T> Opened<T>() where T : TabVm
         {
-            for (var i = 0; i < 100 && w.Main.SelectedTab is not T { IsBusy: false }; i++) await Task.Delay(50);
+            await Until(() => w.Main.SelectedTab is T { IsBusy: false });
             var tab = Assert.IsType<T>(w.Main.SelectedTab);
             Assert.Null(tab.Error);
             return tab;
@@ -181,6 +204,7 @@ public class InteractionTests
         // A dropped object says so and cannot be dropped again.
         w.Main.SelectedTab = index;
         w.Dialogs.Answer = d => { if (d is ConfirmVm c) c.Typed = c.RequiredText ?? ""; return true; };
+        w.Server.Reply("DROP INDEX demo.zz_by_name", () => w.Server.Replace(shops with { Indexes = [] }));
         await index.DropCommand.ExecuteAsync(null);
         Assert.Equal("This index no longer exists.", index.Error);
         Assert.False(index.DropCommand.CanExecute(null));
@@ -207,7 +231,7 @@ public class InteractionTests
         Assert.Empty(w.Main.Tabs);
 
         await Press(window, PhysicalKey.Enter);
-        for (var i = 0; i < 100 && w.Main.SelectedTab is not { IsBusy: false }; i++) await Task.Delay(50);
+        await Until(() => w.Main.SelectedTab is { IsBusy: false });
         Assert.Equal("people", Assert.IsType<TableTabVm>(w.Main.SelectedTab).Table.Name);
         Assert.False(table.IsExpanded);
 

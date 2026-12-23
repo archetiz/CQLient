@@ -7,6 +7,9 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using CQLient.App.ViewModels;
 using CQLient.App.Views;
+using CQLient.Core.Cql;
+using CQLient.Core.Session;
+using CQLient.Core.Storage;
 using static CQLient.App.Tests.InteractionTests;
 
 namespace CQLient.App.Tests;
@@ -14,9 +17,32 @@ namespace CQLient.App.Tests;
 public class ToolbarTests
 {
     [AvaloniaFact]
+    public async Task New_connection_is_kept_and_asks_for_its_password()
+    {
+        await using var w = new Workspace();
+        w.Dialogs.Answer = d =>
+        {
+            if (d is not ConnectionDialogVm c) return false; // no password yet, so it does not connect
+            (c.Name, c.Hosts, c.Username) = ("Shop", "db.example:9043", "ada");
+            return true;
+        };
+        await w.Main.NewConnectionAsync();
+        Assert.IsType<PasswordVm>(w.Dialogs.Shown.Last());
+        Assert.Equal(("Shop", "db.example:9043", false), (w.Connection.Profile.Name, w.Connection.Profile.Hosts, w.Connection.IsConnected));
+        Assert.Same(w.Connection, w.Main.SelectedNode!.Connection);
+        Assert.Equal("Shop", Assert.Single(new AppStorage(w.Folder).LoadProfiles()).Name);
+
+        string? used = null;
+        w.Connection.Connector = (_, password) => { used = password; return Task.FromResult<ICqlSession>(w.Server); };
+        w.Dialogs.Answer = d => { ((PasswordVm)d).Password = "pw"; return true; };
+        await w.Main.ToggleConnectionAsync();
+        Assert.Equal(("pw", true), (used, w.Connection.IsConnected));
+    }
+
+    [AvaloniaFact]
     public async Task Toolbar_connects_and_disconnects()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         Assert.Equal("Disconnect", w.Main.ToggleLabel);
         await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
         await w.Main.ToggleConnectionAsync();
@@ -46,13 +72,14 @@ public class ToolbarTests
         await w.Main.OpenTableAsync(w.Connection, w.Table("readings"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
         await Settle();
-        async Task Idle(int rows) { for (var i = 0; i < 100 && (tab.IsBusy || tab.Rows.Count != rows); i++) await Task.Delay(30); Assert.Equal(rows, tab.Rows.Count); }
+        Task Idle(int rows) => Until(() => !tab.IsBusy && tab.Rows.Count == rows);
         var box = window.GetVisualDescendants().OfType<NumericUpDown>().First(n => n.Name == "LimitBox");
         await Click(window, box);
-        // Typing alone changes neither the query nor the rows.
+        // Typing alone changes neither the query nor the rows, not even after a pause.
         async Task Unchanged(int rows, string query) { await Task.Delay(300); await Settle(); Assert.Equal((rows, query, false), (tab.Rows.Count, tab.Document.Text, tab.IsBusy)); }
         var original = tab.Document.Text;
-        foreach (var digit in "17") { window.KeyTextInput(digit.ToString()); await Unchanged(100, original); }
+        foreach (var digit in "17") { window.KeyTextInput(digit.ToString()); await Settle(); }
+        await Unchanged(100, original);
         await Press(window, PhysicalKey.Enter);
         await Idle(17);
         Assert.EndsWith(".readings LIMIT 17;", tab.Document.Text);
@@ -81,7 +108,8 @@ public class ToolbarTests
         var pageSize = window.GetVisualDescendants().OfType<NumericUpDown>().First(n => n.Name == "PageSizeBox");
         await Click(window, pageSize);
         await Press(window, PhysicalKey.A, RawInputModifiers.Control);
-        foreach (var digit in "33") { window.KeyTextInput(digit.ToString()); await Unchanged(40, tab.Document.Text); }
+        foreach (var digit in "33") { window.KeyTextInput(digit.ToString()); await Settle(); }
+        await Unchanged(40, tab.Document.Text);
         await Press(window, PhysicalKey.Enter);
         await Idle(33);
         Assert.Equal(33, w.Main.Settings.PageSize);
@@ -96,9 +124,10 @@ public class ToolbarTests
     [AvaloniaFact]
     public async Task Dropping_a_column_asks_for_the_word_delete()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
         var tab = (TableTabVm)w.Main.SelectedTab!;
+        w.Server.Reply("ALTER TABLE demo.people DROP email;", () => w.Server.Replace(tab.Table with { Columns = tab.Table.Columns.Where(c => c.Name != "email").ToArray() }));
         foreach (var (typed, dropped) in new[] { ("email", false), ("delete", true) })
         {
             w.Dialogs.Answer = d => { if (d is ConfirmVm c) c.Typed = typed; return true; };
@@ -110,7 +139,7 @@ public class ToolbarTests
     [AvaloniaFact]
     public async Task Search_finds_connections_by_name()
     {
-        await using var w = await Workspace.LiveAsync();
+        await using var w = await Workspace.ConnectedAsync();
         w.Main.Filter = "local scy";
         Assert.Contains(Assert.Single(w.Main.Tree).Children, k => k.Title == w.Keyspace);
         w.Main.Filter = "no such thing";

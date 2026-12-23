@@ -14,7 +14,7 @@ using static CQLient.App.Tests.InteractionTests;
 
 namespace CQLient.App.Tests;
 
-/// <summary>Panels move, resize, persist and reset. None of this needs a server.</summary>
+/// <summary>Panels move, resize, persist and reset.</summary>
 public class LayoutTests
 {
     private static async Task<MainWindow> ShowAsync(MainVm main)
@@ -75,7 +75,7 @@ public class LayoutTests
         (window.Width, window.Height) = (1100, 700);
         await Settle();
         window.Close();
-        for (var i = 0; i < 100 && w.Main.WindowLayout is null; i++) await Task.Delay(20);
+        await Until(() => w.Main.WindowLayout is not null);
 
         var main = Reload(w);
         window = await ShowAsync(main);

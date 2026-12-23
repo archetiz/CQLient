@@ -1,0 +1,60 @@
+using CQLient.Core.Schema;
+using CQLient.Core.Session;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
+using Testcontainers.Cassandra;
+
+namespace CQLient.Integration.Tests;
+
+/// <summary>A server in a container of its own, with an empty keyspace and a session.</summary>
+public abstract class LiveServer(bool isScylla, CassandraContainer container) : IAsyncLifetime
+{
+    public string Keyspace => "cqlient_test";
+    public CqlSession Session { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        try { await container.StartAsync(); }
+        catch (TimeoutException e)
+        {
+            var (output, errors) = await container.GetLogsAsync();
+            throw new InvalidOperationException($"{GetType().Name} did not start. Its last messages:\n" + string.Join('\n', (output + errors).Split('\n').TakeLast(15)), e);
+        }
+        var endpoint = $"{container.Hostname}:{container.GetMappedPublicPort(CassandraBuilder.CqlPort)}";
+        Session = await CqlSession.ConnectAsync(new ConnectionProfile { Hosts = endpoint }, null);
+        Assert.Equal(isScylla, Session.Server.IsScylla);
+        var dcs = Session.Server.Datacenters.ToDictionary(d => d, _ => 1);
+        // This ScyllaDB build has no counters, views or indexes on tablets, so test them on vnodes.
+        await Run(DdlBuilder.Keyspace(Keyspace, dcs, 1, true, isScylla ? TabletMode.Disabled : TabletMode.ServerDefault));
+    }
+
+    public Task<ResultPage> Run(string cql) => Session.ExecuteAsync(new(cql) { Keyspace = cql.Contains("KEYSPACE") ? null : Keyspace });
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Session is not null) await Session.DisposeAsync();
+        await container.DisposeAsync();
+    }
+
+    // The time limit does not include downloading the image.
+    protected static IWaitForContainerOS Logged(string message) =>
+        Wait.ForUnixContainer().UntilMessageIsLogged(message, o => o.WithTimeout(TimeSpan.FromMinutes(2)));
+}
+
+public sealed class CassandraServer() : LiveServer(false, new CassandraBuilder("cassandra:5.0")
+    // Views are off by default in Cassandra 5. The first two options are the module's own, which this variable replaces;
+    // the last skips a disk flush after each schema change.
+    .WithEnvironment("JVM_OPTS", "-Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.initial_token=0"
+        + " -Dcassandra.config.allow_system_properties=true -Dcassandra.settings.materialized_views_enabled=true"
+        + " -Dcassandra.unsafesystem=true")
+    .WithEnvironment("MAX_HEAP_SIZE", "512M")
+    .WithTmpfsMount("/var/lib/cassandra")
+    .WithWaitStrategy(Logged("Startup complete"))
+    .Build());
+
+public sealed class ScyllaDbServer() : LiveServer(true, new CassandraBuilder("scylladb/scylla")
+    // By default ScyllaDB takes every core and most of the memory. The epoll backend needs far fewer of the kernel's
+    // AIO slots (fs.aio-max-nr), which another ScyllaDB container on the same machine may have nearly used up.
+    .WithCommand("--smp", "1", "--memory", "768M", "--overprovisioned", "1", "--developer-mode", "1", "--reactor-backend", "epoll")
+    .WithWaitStrategy(Logged("initialization completed"))
+    .Build());

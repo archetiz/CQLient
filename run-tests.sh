@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds once, then runs the test groups in parallel.
-# Set CQLIENT_TEST_ENDPOINT=host:port to include the live-server tests; each group uses its own throwaway keyspace.
+# "live" needs Docker: it tests against Cassandra and ScyllaDB containers, in parallel. The other groups need no server.
 set -uo pipefail
 cd "$(dirname "$0")"
 # A separate output folder, so a running CQLient or an open IDE cannot lock the files.

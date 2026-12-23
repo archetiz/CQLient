@@ -48,10 +48,16 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 ## Test
 
 ```
-CQLIENT_TEST_ENDPOINT=localhost:9042 ./run-tests.sh
+./run-tests.sh
 ```
 
-Without the variable, tests that need a server are skipped. Live tests create keyspaces named `cqlient_test_*` and drop them afterwards; they touch nothing else. Set `CQLIENT_SCREENSHOTS` to a folder to keep pictures of the rendered windows.
+The tests are split by what they check:
+
+- `CQLient.Core.Tests`: CQL parsing and generation, storage, export and charts, on their own.
+- `CQLient.App.Tests`: the interface, headless, against a stand-in for the server (`FakeServer`). No Docker needed.
+- `CQLient.Integration.Tests`: what depends on a real server. Every test runs against both Cassandra (`cassandra:5.0`) and ScyllaDB (`scylladb/scylla`), in parallel. Docker must be running: Testcontainers starts the servers on random ports and removes them afterwards. The first run downloads the images.
+
+`dotnet test CQLient.sln` works too. Set `CQLIENT_SCREENSHOTS` to a folder to keep pictures of the rendered windows.
 
 ## Package
 
@@ -65,4 +71,4 @@ Self-contained builds are written to `artifacts/`. The macOS bundle is unsigned:
 
 - `src/CQLient.Core`: connections, schema, CQL parsing and generation, export, chart data. No UI.
 - `src/CQLient.App`: Avalonia views and view models.
-- `tests`: unit, live-server and headless UI tests.
+- `tests`: unit, headless UI and live-server tests.
