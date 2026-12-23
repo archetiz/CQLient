@@ -106,7 +106,7 @@
         </TabControl>
         <v:DockGrip PanelName="results" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,6,0" Padding="6"><PathIcon Classes="grip" /></v:DockGrip>
       </Panel>
-      <DockPanel Background="{DynamicResource Surface}">
+      <DockPanel Background="{DynamicResource EditorBackground}">
         <v:DockGrip DockPanel.Dock="Right" PanelName="query" VerticalAlignment="Top" Margin="0,4,6,0" Padding="6"><PathIcon Classes="grip" /></v:DockGrip>
         <v:CqlEditor AutoFocus="True" />
       </DockPanel>

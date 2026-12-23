@@ -57,12 +57,12 @@
             </Grid>
           </Border>
           <v:DockSplit Name="QuerySplit" Placement="{Binding Main.TableQueryLayout, Mode=TwoWay}" IsBusy="{Binding IsBusy}" DefaultSide="Top" DefaultWidth="360" DefaultHeight="96">
-            <DockPanel Background="{DynamicResource Surface}">
+            <DockPanel Background="{DynamicResource EditorBackground}">
               <v:DockGrip DockPanel.Dock="Right" PanelName="query" VerticalAlignment="Top" Margin="0,4,6,0" Padding="6"><PathIcon Classes="grip" /></v:DockGrip>
               <v:CqlEditor />
             </DockPanel>
             <DockPanel>
-              <v:DockGrip DockPanel.Dock="Top" PanelName="results" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,4">
+              <v:DockGrip DockPanel.Dock="Top" PanelName="results" Classes="header" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,4">
                 <DockPanel>
                   <PathIcon Classes="grip" DockPanel.Dock="Right" />
                   <TextBlock Text="Results" FontWeight="SemiBold" />

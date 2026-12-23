@@ -47,9 +47,9 @@ public partial class ChartView : UserControl
 
         var dark = ActualThemeVariant == ThemeVariant.Dark;
         var colours = (dark ? DarkSeries : LightSeries).Select(c => ScottPlot.Color.FromHex(c)).ToArray();
-        var surface = ScottPlot.Color.FromHex(dark ? "#1b2125" : "#ffffff");
+        var surface = ScottPlot.Color.FromHex(dark ? "#1b2125" : "#e9edef");
         plot.FigureBackground.Color = plot.DataBackground.Color = surface;
-        plot.Grid.MajorLineColor = ScottPlot.Color.FromHex(dark ? "#2a3237" : "#e8ecee");
+        plot.Grid.MajorLineColor = ScottPlot.Color.FromHex(dark ? "#2a3237" : "#d0d8dc");
 
         var many = data.Series.Count > 1;
         for (var s = 0; s < data.Series.Count; s++)

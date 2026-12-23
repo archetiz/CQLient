@@ -4,17 +4,83 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="AppBackground">#f3f5f6</SolidColorBrush>
-          <SolidColorBrush x:Key="Surface">#ffffff</SolidColorBrush>
-          <SolidColorBrush x:Key="Line">#dde2e5</SolidColorBrush>
-          <SolidColorBrush x:Key="Ink">#191f23</SolidColorBrush>
-          <SolidColorBrush x:Key="Muted">#5d6970</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBackground">#dfe5e8</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#e9edef</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#adb9c0</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#5b6a73</SolidColorBrush>
           <SolidColorBrush x:Key="Accent">#0b6e75</SolidColorBrush>
           <SolidColorBrush x:Key="Danger">#b3261e</SolidColorBrush>
-          <SolidColorBrush x:Key="DangerWash">#fdeceb</SolidColorBrush>
-          <SolidColorBrush x:Key="AddedWash">#dff3e4</SolidColorBrush>
-          <SolidColorBrush x:Key="ModifiedWash">#fff1c9</SolidColorBrush>
-          <SolidColorBrush x:Key="DeletedWash">#fbdedc</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerWash">#f7dfdd</SolidColorBrush>
+          <SolidColorBrush x:Key="AddedWash">#d0e8d6</SolidColorBrush>
+          <SolidColorBrush x:Key="ModifiedWash">#f6e5b5</SolidColorBrush>
+          <SolidColorBrush x:Key="DeletedWash">#f1cfcc</SolidColorBrush>
+          <SolidColorBrush x:Key="HeaderBackground">#c6d1d7</SolidColorBrush>
+          <SolidColorBrush x:Key="SectionsBackground">#d4dce1</SolidColorBrush>
+          <SolidColorBrush x:Key="EditorBackground">#f3f6f7</SolidColorBrush>
+          <x:Double x:Key="DimmedOpacity">0.62</x:Double>
+          <x:Double x:Key="DimmedDetailOpacity">1</x:Double>
+          <SolidColorBrush x:Key="HeaderMuted">#4a5861</SolidColorBrush>
+
+          <!-- Fluent's own light greys are too faint for text, tabs and buttons. -->
+          <SolidColorBrush x:Key="TabItemHeaderForegroundSelected">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderForegroundSelectedPointerOver">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderForegroundSelectedPressed">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPointerOver">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPressed">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderForegroundUnselected">#4a5861</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPointerOver">#d9e1e5</SolidColorBrush>
+          <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPressed">#d9e1e5</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonForeground">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonForegroundPointerOver">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonForegroundPressed">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonForegroundDisabled">#566269</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBackground">#dbe2e6</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver">#cbd5da</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBackgroundPressed">#b8c5cc</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBackgroundDisabled">#e4e9ec</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBorderBrush">#78868e</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBorderBrushPointerOver">#525e65</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBorderBrushPressed">#525e65</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBorderBrushDisabled">#b5c0c6</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackground">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundFocused">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBackground">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBackgroundPressed">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBackgroundUnfocused">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground">#f3f6f7</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlForeground">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlForegroundPointerOver">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlForegroundFocused">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxForeground">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemForeground">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemForegroundPointerOver">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemForegroundSelected">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemForegroundSelectedPointerOver">#090d0f</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemForegroundSelectedPressed">#090d0f</SolidColorBrush>
+          <x:Double x:Key="TextControlPlaceholderOpacity">1</x:Double>
+          <SolidColorBrush x:Key="TextControlSelectionHighlightColor">#8fc9cf</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#5f6e77</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#5f6e77</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#5f6e77</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxPlaceHolderForeground">#5f6e77</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemBackgroundSelected">#bcdde0</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush">#bcdde0</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush">#bcdde0</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver">#9fcacf</SolidColorBrush>
+          <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPressed">#9fcacf</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridRowSelectedHoveredBackgroundBrush">#9fcacf</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush">#9fcacf</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridColumnHeaderBackgroundBrush">#c6d1d7</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridColumnHeaderHoveredBackgroundBrush">#b8c5cc</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridColumnHeaderPressedBackgroundBrush">#b8c5cc</SolidColorBrush>
+          <SolidColorBrush x:Key="DataGridColumnHeaderForegroundBrush">#090d0f</SolidColorBrush>
+          <x:Double x:Key="DataGridRowSelectedBackgroundOpacity">1</x:Double>
+          <x:Double x:Key="DataGridRowSelectedUnfocusedBackgroundOpacity">1</x:Double>
+          <x:Double x:Key="DataGridRowSelectedHoveredBackgroundOpacity">1</x:Double>
+          <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="AppBackground">#14191c</SolidColorBrush>
@@ -28,6 +94,12 @@
           <SolidColorBrush x:Key="AddedWash">#1d3b27</SolidColorBrush>
           <SolidColorBrush x:Key="ModifiedWash">#443a17</SolidColorBrush>
           <SolidColorBrush x:Key="DeletedWash">#4a2726</SolidColorBrush>
+          <SolidColorBrush x:Key="HeaderBackground">Transparent</SolidColorBrush>
+          <SolidColorBrush x:Key="SectionsBackground">Transparent</SolidColorBrush>
+          <SolidColorBrush x:Key="EditorBackground">#161b1e</SolidColorBrush>
+          <x:Double x:Key="DimmedOpacity">0.65</x:Double>
+          <x:Double x:Key="DimmedDetailOpacity">0.65</x:Double>
+          <SolidColorBrush x:Key="HeaderMuted">#9aa7ae</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
@@ -54,7 +126,7 @@
   <Application.Styles>
     <FluentTheme DensityStyle="Compact">
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Light" Accent="#0b6e75" RegionColor="#ffffff" />
+        <ColorPaletteResources x:Key="Light" Accent="#0b6e75" RegionColor="#e9edef" />
         <ColorPaletteResources x:Key="Dark" Accent="#2a9aa3" RegionColor="#1b2125" />
       </FluentTheme.Palettes>
     </FluentTheme>
@@ -62,6 +134,7 @@
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
 
     <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="DataGridColumnHeader TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource HeaderMuted}" /></Style>
     <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{DynamicResource Danger}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
     <Style Selector="TextBlock.heading"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
@@ -69,7 +142,8 @@
     <Style Selector="Button.accent.danger /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource Danger}" /><Setter Property="Foreground" Value="{DynamicResource Surface}" />
     </Style>
-    <Style Selector="Button.flat"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="Button.flat"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
+    <Style Selector="Button.header"><Setter Property="Background" Value="{DynamicResource HeaderBackground}" /></Style>
     <Style Selector="MenuItem.danger"><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
     <Style Selector="Border.bar">
       <Setter Property="Background" Value="{DynamicResource Surface}" />
@@ -86,9 +160,20 @@
       <Setter Property="Width" Value="12" /><Setter Property="Height" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     </Style>
+    <!-- Tabs inside a document: a line under the selected one. The control's background shows only behind its row of tabs. -->
+    <Style Selector="TabControl"><Setter Property="Background" Value="{DynamicResource SectionsBackground}" /></Style>
+    <Style Selector="TabControl /template/ ContentPresenter#PART_SelectedContentHost"><Setter Property="Background" Value="{DynamicResource AppBackground}" /></Style>
     <Style Selector="TabItem">
       <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Normal" />
       <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="0" />
     </Style>
+    <Style Selector="TabItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Margin" Value="12,0" /></Style>
+    <Style Selector="TabItem /template/ Border#PART_SelectedPipe"><Setter Property="Margin" Value="0" /><Setter Property="CornerRadius" Value="0" /></Style>
+    <!-- Open documents: the selected one takes the colour of the page below it. -->
+    <Style Selector="TabControl#Documents"><Setter Property="Background" Value="{DynamicResource HeaderBackground}" /></Style>
+    <Style Selector="TabControl#Documents > TabItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Margin" Value="12,0,6,0" /></Style>
+    <Style Selector="TabControl#Documents > TabItem:selected /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource Surface}" /></Style>
   </Application.Styles>
 </Application>

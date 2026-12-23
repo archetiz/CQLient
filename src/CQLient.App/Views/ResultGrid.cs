@@ -161,7 +161,7 @@ public sealed class ResultGrid : UserControl
             foreach (var row in _grid.GetVisualDescendants().OfType<DataGridRow>())
             {
                 if (row.Header is not TextBlock number)
-                    row.Header = number = new TextBlock { FontSize = 11, Opacity = 0.75, Classes = { "muted" }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+                    row.Header = number = new TextBlock { FontSize = 11, Opacity = 0.9, Classes = { "muted" }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
                 number.Text = (RowOffset + row.Index + 1).ToString();
             }
         }, DispatcherPriority.Loaded);
@@ -274,7 +274,7 @@ public sealed class ResultGrid : UserControl
     {
         var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         text.Bind(TextBlock.TextProperty, new Binding(path + ".Display"));
-        text.Bind(OpacityProperty, new Binding(path + ".IsNull") { Converter = new Avalonia.Data.Converters.FuncValueConverter<bool, double>(n => n ? 0.45 : 1) });
+        text.Bind(OpacityProperty, new Binding(path + ".IsNull") { Converter = new Avalonia.Data.Converters.FuncValueConverter<bool, double>(n => n ? 0.65 : 1) });
         text.Bind(TextBlock.FontStyleProperty, new Binding(path + ".IsNull") { Converter = new Avalonia.Data.Converters.FuncValueConverter<bool, FontStyle>(n => n ? FontStyle.Italic : FontStyle.Normal) });
         var generate = GenerateButton(path);
         DockPanel.SetDock(generate, Dock.Right);

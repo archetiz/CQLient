@@ -23,7 +23,7 @@
     </Border>
     <v:DockSplit Name="ExplorerSplit" Placement="{Binding ExplorerLayout, Mode=TwoWay}" DefaultSide="Left" DefaultWidth="336" DefaultHeight="260">
       <DockPanel Background="{DynamicResource Surface}">
-        <v:DockGrip DockPanel.Dock="Top" PanelName="Explorer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6">
+        <v:DockGrip DockPanel.Dock="Top" PanelName="Explorer" Classes="header" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6">
           <DockPanel>
             <PathIcon Classes="grip" DockPanel.Dock="Right" />
             <TextBlock Text="Explorer" FontWeight="SemiBold" />
@@ -46,7 +46,8 @@
               <Style Selector="TreeViewItem" x:DataType="vm:NodeVm">
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
               </Style>
-              <Style Selector="StackPanel.dimmed"><Setter Property="Opacity" Value="0.65" /></Style>
+              <Style Selector="StackPanel.dimmed > :is(Control)"><Setter Property="Opacity" Value="{DynamicResource DimmedOpacity}" /></Style>
+              <Style Selector="StackPanel.dimmed > TextBlock.muted"><Setter Property="Opacity" Value="{DynamicResource DimmedDetailOpacity}" /></Style>
             </TreeView.Styles>
             <TreeView.ItemTemplate>
               <TreeDataTemplate x:DataType="vm:NodeVm" ItemsSource="{Binding Children}">
