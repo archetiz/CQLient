@@ -61,7 +61,7 @@ public class SessionTests
         table.Limit = 7;
         await table.ApplyFiltersAsync();
         table.Document.Text += "\n-- note";
-        table.UseConditions = true;
+        table.UseConditions = table.UseBatch = true;
         main.OpenQuery(connection, null, "");
         main.SelectedTab = table;
         Assert.NotNull(query.UnsavedWork);
@@ -88,6 +88,7 @@ public class SessionTests
         Assert.Null(table.Error);
         Assert.EndsWith("LIMIT 7;\n-- note", table.Document.Text);
         Assert.Equal(("id", "1", 7m, true), (table.Filters.Single().Column.Name, table.Filters[0].Value, table.Limit, table.UseConditions));
+        Assert.True(table.UseBatch);
         Assert.Single(table.Rows);
         // Only the table's SELECT ran, not the DELETE in the query tab.
         Assert.Equal("SELECT * FROM shop.people WHERE id = 1 LIMIT 7", Assert.Single(server.Executed));

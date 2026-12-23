@@ -59,11 +59,11 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
         Document.Text = saved.Text;
         Document.UndoStack.ClearAll();
         Caret = Math.Clamp(saved.Caret, 0, Document.TextLength);
-        UseConditions = saved.UseConditions;
+        (UseConditions, UseBatch) = (saved.UseConditions, saved.UseBatch);
     }
 
     public override SavedTab Capture() => new SavedTableTab(SavedConnection, Table.Keyspace, Table.Name, Document.Text, Caret, _executed,
-        _executed == _generated, Filters.Select(f => new SavedFilter(f.Column.Name, f.Operator, f.Value)).ToArray(), Limit, UseConditions);
+        _executed == _generated, Filters.Select(f => new SavedFilter(f.Column.Name, f.Operator, f.Value)).ToArray(), Limit, UseConditions, UseBatch);
 
     public override string Icon => Table.IsView ? "View" : "Table";
     public override string? UnsavedWork => PendingCount > 0 ? $"{Title}: {PendingCount} unapplied row change{(PendingCount == 1 ? "" : "s")}" : null;
@@ -85,6 +85,8 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     [ObservableProperty] private string? _count;
     [ObservableProperty] private string _ddl = "";
     [ObservableProperty] private bool _useConditions;
+    [ObservableProperty] private bool _useBatch;
+    public bool CanBatch => !Table.IsCounter;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPending)), NotifyCanExecuteChangedFor(nameof(ReviewCommand), nameof(DiscardCommand))] private int _pendingCount;
     public bool HasPending => PendingCount > 0;
     /// <summary>Seconds until the pending inserts and updates expire; 0 for never, empty for the table's default.</summary>
@@ -449,9 +451,35 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
         try { work = Rows.Where(r => r.State != RowState.Unchanged).Select(r => (r, r.ToStatements(Table, UseConditions, (int?)Ttl))).ToList(); }
         catch (FormatException e) { Error = e.Message; return; }
 
-        var done = 0;
-        var applied = await Dialogs.ShowAsync(new ReviewVm(work.SelectMany(w => w.Cql).ToArray(), async () =>
+        var statements = work.SelectMany(w => w.Cql).ToArray();
+        string? batch = null;
+        if (UseBatch && CanBatch && statements.Length > 1)
         {
+            if (MutationBuilder.BatchBlocker(Table, work.Select(w => w.Row.ToBatchRow()).ToArray(), UseConditions) is { } reason)
+            {
+                Error = $"{reason} Untick “Batch” to write these changes one by one.";
+                return;
+            }
+            batch = MutationBuilder.Batch(statements);
+        }
+
+        var done = 0;
+        var applied = await Dialogs.ShowAsync(new ReviewVm(statements, async () =>
+        {
+            if (batch is not null)
+            {
+                try
+                {
+                    if ((await Session.ExecuteAsync(new(batch))).Applied == false)
+                        throw new InvalidOperationException("Nothing was written: the server's data did not meet the conditions of every statement.");
+                }
+                catch (Exception e) when (CqlErrors.IsUncertain(e))
+                {
+                    throw new InvalidOperationException("The server did not confirm the batch in time, and it may still be applied. Check the data before trying again.\n" + CqlErrors.Describe(e), e);
+                }
+                done = work.Count;
+                return true;
+            }
             // Resume after the rows already written if the user retries.
             while (done < work.Count)
             {
@@ -461,7 +489,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
                 done++;
             }
             return true;
-        }));
+        }, batch));
         if (done == 0) return;
         // Rows that were written no longer count as pending, even if a later one failed.
         if (applied) { foreach (var (row, _) in work) Rows.Remove(row); UpdatePending(); await LoadAsync(_page); Main.Status = $"Applied {done} row change{(done == 1 ? "" : "s")} to {Table.QualifiedName}"; }

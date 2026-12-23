@@ -1,7 +1,13 @@
+using System.Globalization;
 using CQLient.Core.Cql;
 using CQLient.Core.Schema;
 
 namespace CQLient.Core.Data;
+
+/// <summary>What one row's change means for a batch.</summary>
+/// <param name="Key">Literals of the row's key columns; null for the clustering columns of a row that has only static values.</param>
+/// <param name="StaticValues">The static columns it writes, with their literals.</param>
+public sealed record BatchRow(IReadOnlyDictionary<string, string?> Key, IReadOnlyDictionary<string, string?> StaticValues);
 
 /// <summary>Builds single-row writes. Values are ready-made CQL literals; a null entry means "set to null".</summary>
 public static class MutationBuilder
@@ -55,6 +61,56 @@ public static class MutationBuilder
 
     public static string Delete(TableInfo table, IReadOnlyDictionary<string, string?> key, bool ifExists = false) =>
         $"DELETE FROM {table.QualifiedName} WHERE {Where(table.KeyColumns, key)}{(ifExists && !table.IsCounter ? " IF EXISTS" : "")};";
+
+    /// <summary>One logged batch: once the server accepts it, every statement takes effect, even if a node fails meanwhile.</summary>
+    public static string Batch(IEnumerable<string> statements) => $"BEGIN BATCH\n{string.Join("\n", statements)}\nAPPLY BATCH;";
+
+    /// <summary>Why these changes cannot be one batch, or null when they can.</summary>
+    /// <remarks>
+    /// All statements of a batch get the same timestamp, so their order means nothing: a delete beats an insert of the same
+    /// row, and of two different values for one column the larger wins. Such changes must be written one after the other.
+    /// </remarks>
+    public static string? BatchBlocker(TableInfo table, IReadOnlyList<BatchRow> rows, bool conditional)
+    {
+        if (table.IsCounter) return "Counter changes cannot be applied together.";
+        (BatchRow Row, string Partition, string Whole)[] all = rows.Select(r => (r, Identity(table.PartitionKey, r.Key), Identity(table.ClusteringKey, r.Key))).ToArray();
+        string Named(IEnumerable<ColumnInfo> columns, BatchRow row) => string.Join(", ", columns.Select(c => $"{c.Name} = {row.Key.GetValueOrDefault(c.Name) ?? "null"}"));
+
+        if (all.GroupBy(r => (r.Partition, r.Whole)).FirstOrDefault(g => g.Count() > 1) is { } same)
+            return $"Several changes are to the same row ({Named(table.KeyColumns, same.First().Row)}), and a batch has no order.";
+        var partitions = all.GroupBy(r => r.Partition).ToArray();
+        if (conditional && partitions.Length > 1)
+            return "Checking that rows exist works in a batch only when all rows have the same partition key.";
+        foreach (var partition in partitions)
+            if (partition.SelectMany(r => r.Row.StaticValues).GroupBy(v => v.Key).FirstOrDefault(g => g.Select(v => v.Value).Distinct().Count() > 1) is { } clash)
+                return $"Several changes set the static column {clash.Key} of the same partition ({Named(table.PartitionKey, partition.First().Row)}) to different values.";
+        return null;
+    }
+
+    private static string Identity(IEnumerable<ColumnInfo> columns, IReadOnlyDictionary<string, string?> key) =>
+        string.Join("\0", columns.Select(c => key.GetValueOrDefault(c.Name) is { } literal ? Canonical(literal, c.Type) : "null"));
+
+    /// <summary>The same text for literals that mean the same value, e.g. 1.0 and 1; functions that make up a value never equal another.</summary>
+    private static string Canonical(string literal, CqlType type)
+    {
+        if (type.IsStructured)
+            return string.Join(' ', CqlTokenizer.Tokenize(literal).Where(t => t.Kind != CqlTokenKind.Comment).Select(t => t.Text(literal)));
+        switch (type.Name)
+        {
+            case "uuid" or "timeuuid" when literal.EndsWith("()"): return Guid.NewGuid().ToString();
+            case "blob": return literal.ToLowerInvariant();
+            case "float" or "double" when double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out var d): return d.ToString("R", CultureInfo.InvariantCulture);
+            case "decimal" when decimal.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out var m): return m.ToString("G29", CultureInfo.InvariantCulture);
+            case "timestamp" when long.TryParse(literal, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var ms)
+                && ms >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds() && ms <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds():
+                return CqlValue.ToLiteral(DateTimeOffset.FromUnixTimeMilliseconds(ms), type);
+            case "time":
+                var time = literal.Trim('\'');
+                if (time.IndexOf(':') == 1) time = "0" + time;
+                return time.Contains('.') ? time.TrimEnd('0').TrimEnd('.') : time;
+            default: return literal;
+        }
+    }
 
     private static string Using(int? ttl) => ttl is null ? "" : $" USING TTL {ttl}";
 

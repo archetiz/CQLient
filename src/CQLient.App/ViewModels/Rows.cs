@@ -98,11 +98,6 @@ public sealed class RowVm : ObservableObject
     /// <exception cref="FormatException">A cell holds text its column cannot store.</exception>
     public IReadOnlyList<string> ToStatements(TableInfo table, bool conditional, int? ttl = null)
     {
-        Dictionary<string, string?> Literals(Func<CellVm, bool> which) => Cells.Where(which).ToDictionary(c => c.Column.Name, c =>
-        {
-            try { return c.Column.Type.Name == "counter" && !c.Column.IsKey ? c.CounterDelta() : c.ToLiteral(); }
-            catch (FormatException e) { throw new FormatException($"{c.Column.Name}: {e.Message}"); }
-        });
         return State switch
         {
             RowState.Added => [MutationBuilder.Insert(table, Literals(_ => true), conditional, ttl)],
@@ -111,6 +106,20 @@ public sealed class RowVm : ObservableObject
             _ => []
         };
     }
+
+    private Dictionary<string, string?> Literals(Func<CellVm, bool> which) => Cells.Where(which).ToDictionary(c => c.Column.Name, c =>
+    {
+        try { return c.Column.Type.Name == "counter" && !c.Column.IsKey ? c.CounterDelta() : c.ToLiteral(); }
+        catch (FormatException e) { throw new FormatException($"{c.Column.Name}: {e.Message}"); }
+    });
+
+    /// <summary>What <see cref="ToStatements"/> writes, as far as other rows in a batch are concerned.</summary>
+    public BatchRow ToBatchRow() => new(Literals(c => c.Column.IsKey), Literals(c => c.Column.Kind == ColumnKind.Static && State switch
+    {
+        RowState.Added => !c.IsNull, // inserts leave nulls out
+        RowState.Modified => c.IsModified,
+        _ => false
+    }));
 }
 
 /// <summary>Implemented by view models that show a grid, so the grid can report what the user is pointing at.</summary>

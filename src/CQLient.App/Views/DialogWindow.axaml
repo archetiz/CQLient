@@ -43,7 +43,7 @@
 
     <DataTemplate DataType="vm:ReviewVm">
       <StackPanel Classes="form">
-        <TextBlock TextWrapping="Wrap" Text="These statements will run in order, stopping at the first error. Inserts and updates overwrite existing rows with the same key." />
+        <TextBlock TextWrapping="Wrap" Text="{Binding Explanation}" />
         <TextBox Classes="code" Text="{Binding Text, Mode=OneWay}" MinHeight="120" MaxHeight="460" />
       </StackPanel>
     </DataTemplate>

@@ -130,6 +130,38 @@ public abstract class LiveTests(LiveServer live)
     }
 
     [Fact]
+    public async Task Batches_apply_everything_or_nothing()
+    {
+        await live.Run("CREATE TABLE batched (pk int, ck int, s text static, v text, PRIMARY KEY (pk, ck))");
+        var table = await Table("batched");
+        Dictionary<string, string?> Row(int pk, int ck) => new() { ["pk"] = pk.ToString(), ["ck"] = ck.ToString(), ["v"] = "'v'" };
+        Dictionary<string, string?> Key(int pk, int ck) => new() { ["pk"] = pk.ToString(), ["ck"] = ck.ToString() };
+        async Task<string[]> Rows() => (await live.Run("SELECT pk, ck, s, v FROM batched")).Rows.Select(r => string.Join("|", r)).Order().ToArray();
+
+        await live.Run(MutationBuilder.Batch([MutationBuilder.Insert(table, Row(1, 1), ttl: 1000), MutationBuilder.Insert(table, Row(1, 2)), MutationBuilder.Insert(table, Row(2, 1))]));
+        Assert.Equal(["1|1||v", "1|2||v", "2|1||v"], await Rows());
+
+        // With conditions: every kind of statement at once, first with one that cannot be met.
+        // IF EXISTS on a static column alone needs the partition to have a static value already.
+        await live.Run("INSERT INTO batched (pk, s) VALUES (1, 'old')");
+        string[] changes =
+        [
+            .. MutationBuilder.Update(table, Key(1, 1), new Dictionary<string, string?> { ["s"] = "'shared'", ["v"] = "'new'" }, ifExists: true, ttl: 1000),
+            MutationBuilder.Delete(table, Key(1, 2), ifExists: true), MutationBuilder.Insert(table, Row(1, 3), ifNotExists: true)
+        ];
+        Assert.False((await live.Run(MutationBuilder.Batch([.. changes, MutationBuilder.Delete(table, Key(1, 99), ifExists: true)]))).Applied);
+        Assert.Equal(["1|1|old|v", "1|2|old|v", "2|1||v"], await Rows());
+        Assert.True((await live.Run(MutationBuilder.Batch(changes))).Applied);
+        Assert.Equal(["1|1|shared|new", "1|3|shared|v", "2|1||v"], await Rows());
+
+        // Why these are refused: the server rejects the first, and in the second the delete wins although it comes first.
+        string Added(int pk) => MutationBuilder.Insert(table, Row(pk, 7), ifNotExists: true);
+        await Assert.ThrowsAnyAsync<Exception>(() => live.Run(MutationBuilder.Batch([Added(1), Added(2)])));
+        await live.Run(MutationBuilder.Batch([MutationBuilder.Delete(table, Key(2, 1)), MutationBuilder.Insert(table, Row(2, 1))]));
+        Assert.Equal(2, (await Rows()).Length);
+    }
+
+    [Fact]
     public async Task Paging_and_whole_table_export_cover_every_row()
     {
         await live.Run("CREATE TABLE many (id int PRIMARY KEY, \"Text\" text)");

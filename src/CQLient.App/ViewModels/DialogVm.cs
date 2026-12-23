@@ -91,10 +91,13 @@ public sealed class ValueVm(string title, string text, IDialogs dialogs) : Dialo
     protected override async Task<bool> AcceptAsync() { await dialogs.CopyAsync(Text); return true; }
 }
 
-/// <summary>Shows pending row writes and applies them one by one, stopping at the first failure.</summary>
-public sealed class ReviewVm(IReadOnlyList<string> statements, Func<Task<bool>> apply) : DialogVm($"Apply {statements.Count} statement{(statements.Count == 1 ? "" : "s")}", "Apply")
+/// <summary>Shows pending row writes and applies them: one by one, stopping at the first failure, or as one batch.</summary>
+public sealed class ReviewVm(IReadOnlyList<string> statements, Func<Task<bool>> apply, string? batch = null)
+    : DialogVm($"Apply {statements.Count} statement{(statements.Count == 1 ? "" : "s")}{(batch is null ? "" : " together")}", "Apply")
 {
-    public string Text { get; } = string.Join("\n", statements);
+    public string Explanation { get; } = (batch is null ? "These statements will run in order, stopping at the first error." : "These statements will be applied together: all of them or none.")
+        + " Inserts and updates overwrite existing rows with the same key.";
+    public string Text { get; } = batch ?? string.Join("\n", statements);
     public override double Width => 760;
     protected override Task<bool> AcceptAsync() => apply();
 }

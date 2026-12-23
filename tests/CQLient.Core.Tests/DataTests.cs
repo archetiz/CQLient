@@ -52,6 +52,43 @@ public class DataTests
     }
 
     [Fact]
+    public void Batches_are_refused_when_their_result_would_depend_on_order()
+    {
+        Assert.Equal("BEGIN BATCH\nA;\nB;\nAPPLY BATCH;", MutationBuilder.Batch(["A;", "B;"]));
+        Assert.Single(CqlScript.Split(MutationBuilder.Batch(["DELETE FROM a WHERE b = 1;", "DELETE FROM a WHERE b = 2;"])));
+
+        static BatchRow Row(string pk, string? c1, string? st = null) => new(new Dictionary<string, string?> { ["pk"] = pk, ["c1"] = c1, ["c2"] = c1 },
+            st is null ? new Dictionary<string, string?>() : new Dictionary<string, string?> { ["st"] = st });
+        void Allows(bool conditional, params BatchRow[] rows) => Assert.Null(MutationBuilder.BatchBlocker(Table, rows, conditional));
+        void Refuses(string reason, bool conditional, params BatchRow[] rows) => Assert.Contains(reason, MutationBuilder.BatchBlocker(Table, rows, conditional));
+        Allows(false, Row("1", "1"), Row("1", "2"), Row("2", "1"));
+        Allows(true, Row("1", "1", "'x'"), Row("1", "2", "'x'"), Row("1", null));
+        Refuses("same partition key", true, Row("1", "1"), Row("2", "1"));
+        Refuses("same row (pk = 1, c1 = 2, c2 = 2)", false, Row("1", "2"), Row("1", "2"));
+        Refuses("static column st", false, Row("1", "1", "'x'"), Row("1", "2", "'y'"));
+        Allows(false, Row("1", "1", "'x'"), Row("2", "2", "'y'"));
+        Assert.Contains("Counter", MutationBuilder.BatchBlocker(new TableInfo("ks", "hits", [Col("n", "counter", ColumnKind.Regular)]), [], false));
+    }
+
+    [Theory]
+    [InlineData("decimal", "1.0", "1", true)]
+    [InlineData("double", "1e1", "10.0", true)]
+    [InlineData("blob", "0xAB", "0xab", true)]
+    [InlineData("time", "'1:02:03'", "'01:02:03.000'", true)]
+    [InlineData("time", "'01:02:30'", "'01:02:03'", false)]
+    [InlineData("timestamp", "1735689600000", "'2025-01-01 00:00:00.000Z'", true)]
+    [InlineData("tuple<int, text>", "(1,'a b')", "( 1, 'a b' )", true)]
+    [InlineData("tuple<int, text>", "(1,'a b')", "(1,'a  b')", false)]
+    [InlineData("text", "'A'", "'a'", false)]
+    [InlineData("uuid", "uuid()", "uuid()", false)]
+    public void Batches_recognise_the_same_key_however_it_is_written(string type, string first, string second, bool same)
+    {
+        var table = new TableInfo("ks", "t", [Col("id", type, ColumnKind.PartitionKey)]);
+        BatchRow Row(string id) => new(new Dictionary<string, string?> { ["id"] = id }, new Dictionary<string, string?>());
+        Assert.Equal(same, MutationBuilder.BatchBlocker(table, [Row(first), Row(second)], false) is not null);
+    }
+
+    [Fact]
     public void Counters_are_written_as_increments()
     {
         var table = new TableInfo("ks", "hits", [Col("id", "int", ColumnKind.PartitionKey), Col("n", "counter", ColumnKind.Regular)]);

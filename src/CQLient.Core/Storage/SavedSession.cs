@@ -27,7 +27,7 @@ public sealed record SavedFilter(string Column, string Operator, string Value);
 /// <param name="Executed">The statement behind the grid.</param>
 /// <param name="IsFilterQuery">Whether the filter bar wrote <paramref name="Executed"/>.</param>
 public sealed record SavedTableTab(SavedConnection Connection, string Keyspace, string Table, string Text, int Caret, string Executed,
-    bool IsFilterQuery, IReadOnlyList<SavedFilter> Filters, decimal? Limit, bool UseConditions) : SavedTab(Connection);
+    bool IsFilterQuery, IReadOnlyList<SavedFilter> Filters, decimal? Limit, bool UseConditions, bool UseBatch = false) : SavedTab(Connection);
 
 /// <summary>A schema object without rows. Its content is read from the server again.</summary>
 public abstract record SavedObjectTab(SavedConnection Connection, string Keyspace, string Name) : SavedTab(Connection);

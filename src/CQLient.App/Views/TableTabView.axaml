@@ -31,6 +31,7 @@
                                    ToolTip.Tip="How long these inserts and updates last before they expire; empty for the table's default, 0 for ever. An update's TTL covers only the values it changes. Deletes are not affected. Cleared once the changes are applied or discarded." />
                   </StackPanel>
                   <CheckBox Content="Check that rows exist (IF EXISTS)" IsChecked="{Binding UseConditions}" ToolTip.Tip="Adds IF NOT EXISTS to inserts and IF EXISTS to updates and deletes. Slower, but never creates or overwrites a row by accident." />
+                  <CheckBox Content="Batch" IsChecked="{Binding UseBatch}" IsVisible="{Binding CanBatch}" ToolTip.Tip="Writes all changes or none, as one logged batch. Slower, and the server refuses very large ones. Others may see part of the changes for a moment." />
                 </StackPanel>
               </WrapPanel>
               <ItemsControl ItemsSource="{Binding Filters}">

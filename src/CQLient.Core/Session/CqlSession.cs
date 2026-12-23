@@ -199,6 +199,9 @@ public sealed class CqlSession : ICqlSession
 
 public static class CqlErrors
 {
+    /// <summary>Whether a write that failed this way may still take effect.</summary>
+    public static bool IsUncertain(Exception error) => error is OperationTimedOutException or WriteTimeoutException || error.Message.Contains("write_timeout_exception");
+
     /// <summary>A message fit for the user: unwraps aggregates and lists what each unreachable host answered.</summary>
     public static string Describe(Exception error) => error switch
     {

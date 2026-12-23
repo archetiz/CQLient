@@ -128,6 +128,71 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task Changes_can_be_applied_as_one_batch()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.Server.Rows["people"] = [[1, null, "Ann"], [2, null, "Bob"], [3, null, "Cat"]];
+        await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
+        var tab = (TableTabVm)w.Main.SelectedTab!;
+        ReviewVm Review() => (ReviewVm)w.Dialogs.Shown.Last();
+        int Writes() => w.Server.Executed.Count(c => !c.StartsWith("SELECT"));
+        Assert.True(tab.CanBatch);
+        tab.UseBatch = true;
+
+        // One statement needs no batch.
+        tab.Rows[0].Cells[2].Text = "Anna";
+        await tab.ReviewAsync();
+        Assert.Equal("UPDATE demo.people SET name = 'Anna' WHERE id = 1;", Review().Text);
+        Assert.True(tab.UseBatch);
+
+        void Edit()
+        {
+            tab.Rows[0].Cells[2].Text = "Eve";
+            tab.SelectedRows = [tab.Rows[1]];
+            tab.DeleteRowsCommand.Execute(null);
+        }
+        Edit();
+        tab.Ttl = 60;
+        const string batch = "BEGIN BATCH\nUPDATE demo.people USING TTL 60 SET name = 'Eve' WHERE id = 1;\nDELETE FROM demo.people WHERE id = 2;\nAPPLY BATCH;";
+
+        // A failure leaves every change pending.
+        var writes = Writes();
+        w.Server.Reply("BEGIN BATCH", () => throw new InvalidOperationException("Batch too large"));
+        await tab.ReviewAsync();
+        Assert.Equal(("Batch too large", 2, 1), (Review().Error, tab.PendingCount, Writes() - writes));
+        w.Server.Reply("BEGIN BATCH", () => throw new InvalidOperationException("write_timeout_exception"));
+        await tab.ReviewAsync();
+        Assert.Contains("may still be applied", Review().Error);
+        w.Server.ReplyApplied("BEGIN BATCH", false);
+        await tab.ReviewAsync();
+        Assert.Contains("Nothing was written", Review().Error);
+        Assert.Equal(2, tab.PendingCount);
+
+        w.Server.Reply("BEGIN BATCH", () => { });
+        writes = Writes();
+        await tab.ReviewAsync();
+        Assert.Equal((batch, 0, 1, null), (Review().Text, tab.PendingCount, Writes() - writes, tab.Error));
+        Assert.Contains(batch, w.Server.Executed);
+        Assert.Contains("all of them or none", Review().Explanation);
+
+        // Refusals come before anything is shown or sent.
+        var shown = w.Dialogs.Shown.Count;
+        Edit();
+        tab.UseConditions = true;
+        await tab.ReviewAsync();
+        Assert.Contains("same partition key", tab.Error);
+        tab.UseConditions = false;
+        tab.AddRowCommand.Execute(null);
+        tab.Rows.Single(r => r.IsNew).Cells[0].Text = "2"; // the row being deleted
+        await tab.ReviewAsync();
+        Assert.Contains("same row (id = 2)", tab.Error);
+        Assert.Equal(shown, w.Dialogs.Shown.Count);
+        tab.UseBatch = false;
+        await tab.ReviewAsync();
+        Assert.Equal((null, 0), (tab.Error, tab.PendingCount));
+    }
+
+    [AvaloniaFact]
     public async Task Paging_filters_and_export_work_together()
     {
         await using var w = await Workspace.ConnectedAsync();

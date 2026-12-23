@@ -131,7 +131,7 @@ public class RenderTests
             new RenameColumnVm(w.Connection, readings, "at"), new AddFieldVm(w.Connection, place), new RenameFieldVm(w.Connection, place, "street"),
             new ExportVm(new("readings", [], [], null, readings), w.Dialogs), new PasswordVm("admin", "prod"),
             new ConfirmVm("Drop table orders?", "The table and all of its data will be deleted. This cannot be undone.", "Drop") { RequiredText = "orders", Detail = "DROP TABLE shop.orders;", IsDanger = true },
-            new ReviewVm(["INSERT INTO a (b) VALUES (1);"], () => Task.FromResult(true)), new ValueVm("tags", "{\n  \"a\": 1\n}", w.Dialogs)
+            new ReviewVm(["A;", "B;"], () => Task.FromResult(true), "BEGIN BATCH\nA;\nB;\nAPPLY BATCH;"), new ValueVm("tags", "{\n  \"a\": 1\n}", w.Dialogs)
         ];
         foreach (var vm in dialogs)
         {
