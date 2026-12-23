@@ -12,8 +12,11 @@ for rid in "$@"; do
   dotnet publish src/CQLient.App -c Release -r "$rid" --self-contained -p:DebugType=none -o "$target" -v q -clp:NoSummary
   find "$target" -name "*.pdb" -delete # native debug symbols, about 100 MB on Windows
   case $rid in
-    osx-*) cp packaging/Info.plist "$out/CQLient.app/Contents/" ;;
-    linux-*) cp packaging/cqlient.desktop "$target/" ;;
+    osx-*)
+      cp packaging/Info.plist "$out/CQLient.app/Contents/"
+      mkdir -p "$out/CQLient.app/Contents/Resources"
+      cp packaging/CQLient.icns "$out/CQLient.app/Contents/Resources/" ;;
+    linux-*) cp packaging/cqlient.desktop packaging/cqlient.png "$target/" ;;
   esac
   # tar records the executable bit, which Windows file systems do not have.
   [[ $rid == win-* ]] || tar --mode=755 -czf "artifacts/CQLient-$rid.tar.gz" -C "$out" .

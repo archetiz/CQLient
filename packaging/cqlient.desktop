@@ -3,5 +3,6 @@ Type=Application
 Name=CQLient
 Comment=Browse and query ScyllaDB and Cassandra
 Exec=CQLient
+Icon=cqlient
 Categories=Development;Database;
 Terminal=false

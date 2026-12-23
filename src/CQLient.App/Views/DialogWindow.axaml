@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:CQLient.App.ViewModels" xmlns:exp="using:CQLient.Core.Export" xmlns:sch="using:CQLient.Core.Schema"
         x:Class="CQLient.App.Views.DialogWindow" x:DataType="vm:DialogVm"
-        Title="{Binding Title}" Width="{Binding Width}" SizeToContent="Height" MaxHeight="760" CanMinimize="False" CanMaximize="False"
+        Title="{Binding Title}" Icon="/Assets/icon.ico" Width="{Binding Width}" SizeToContent="Height" MaxHeight="760" CanMinimize="False" CanMaximize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Surface}">
   <Window.Styles>
     <Style Selector="StackPanel.form"><Setter Property="Spacing" Value="6" /></Style>

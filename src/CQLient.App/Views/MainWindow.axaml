@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:CQLient.App.ViewModels" xmlns:v="using:CQLient.App.Views"
         x:Class="CQLient.App.Views.MainWindow" x:DataType="vm:MainVm"
-        Title="CQLient" Width="1280" Height="820" MinWidth="820" MinHeight="520" Background="{DynamicResource AppBackground}">
+        Title="CQLient" Icon="/Assets/icon.ico" Width="1280" Height="820" MinWidth="820" MinHeight="520" Background="{DynamicResource AppBackground}">
   <Window.DataTemplates>
     <DataTemplate DataType="vm:TableTabVm"><v:TableTabView /></DataTemplate>
     <DataTemplate DataType="vm:QueryTabVm"><v:QueryTabView /></DataTemplate>
