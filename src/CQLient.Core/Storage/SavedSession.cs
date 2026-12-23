@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using CQLient.Core.Cql;
 
 namespace CQLient.Core.Storage;
@@ -28,7 +29,7 @@ public sealed record SavedTableTab(SavedConnection Connection, string Keyspace, 
 
 /// <summary>The open tabs, in order.</summary>
 /// <param name="IsUnsaved">Differs from the file the user saved, if any; only the last session records this.</param>
-public sealed record SavedSession(int Version, int SelectedTab, IReadOnlyList<SavedTab> Tabs, bool IsUnsaved = false)
+public sealed partial record SavedSession(int Version, int SelectedTab, IReadOnlyList<SavedTab> Tabs, bool IsUnsaved = false)
 {
     public const string Extension = "cqlsession";
     public const int CurrentVersion = 1;
@@ -48,22 +49,31 @@ public sealed record SavedSession(int Version, int SelectedTab, IReadOnlyList<Sa
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 
-    /// <summary>A copy without statements that may contain a password, for files the app writes on its own.</summary>
+    /// <summary>A copy without statements that may contain a password. Every session file is written from one; tabs that lose nothing stay equal.</summary>
     public SavedSession WithoutPasswords() => this with { Tabs = Tabs.Select(t => t switch
     {
         SavedQueryTab q => q with { Text = Redact(q.Text) },
-        SavedTableTab { Executed: var executed } t2 when CqlTokenizer.MentionsPassword(executed) => t2 with { Text = Redact(t2.Text), Executed = "", Filters = [] },
-        SavedTableTab t2 => t2 with { Text = Redact(t2.Text), Filters = t2.Filters.Where(f => !f.Column.Equals("password", StringComparison.OrdinalIgnoreCase)).ToArray() },
+        SavedTableTab t2 when Redact(t2.Executed) != t2.Executed => t2 with { Text = Redact(t2.Text), Executed = "", Filters = [] },
+        SavedTableTab t2 => t2 with { Text = Redact(t2.Text), Filters = t2.Filters.Any(IsOnPassword) ? t2.Filters.Where(f => !IsOnPassword(f)).ToArray() : t2.Filters },
         _ => t
     }).ToArray() };
 
+    private static bool IsOnPassword(SavedFilter filter) => filter.Column.Equals("password", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Also covers statements that are commented out, but not comments that merely mention a password.</summary>
     private static string Redact(string text)
     {
+        var statements = CqlScript.Split(text).Where(s => CqlTokenizer.MentionsPassword(s.Text)).Select(s => (s.Start, s.End)).ToArray();
+        var comments = CqlTokenizer.Tokenize(text).Where(t => t.Kind == CqlTokenKind.Comment && AssignsPassword().IsMatch(t.Text(text)))
+            .Select(t => (t.Start, t.End)).Where(c => !statements.Any(s => s.Start <= c.Start && c.End <= s.End));
         var result = new StringBuilder(text);
-        foreach (var statement in CqlScript.Split(text).Reverse().Where(s => CqlTokenizer.MentionsPassword(s.Text)))
-            result.Remove(statement.Start, statement.Text.Length).Insert(statement.Start, "/* statement with PASSWORD not kept */");
+        foreach (var (start, end) in statements.Concat(comments).OrderByDescending(r => r.Start))
+            result.Remove(start, end - start).Insert(start, "/* statement with PASSWORD not kept */");
         return result.ToString();
     }
+
+    [GeneratedRegex(@"\bPASSWORD\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AssignsPassword();
 
     /// <summary>Starts every binary session file. The first byte is never valid in text; the last is the version of this wrapping.</summary>
     private static ReadOnlySpan<byte> Signature => [0x89, (byte)'C', (byte)'Q', (byte)'L', (byte)'S', 1];

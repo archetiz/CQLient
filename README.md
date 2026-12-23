@@ -40,7 +40,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 - Some ScyllaDB versions do not allow counters, views or secondary indexes in keyspaces that use tablets. Turn tablets off when creating the keyspace if you need them.
 - A decimal or timestamp beyond .NET's range is shown exactly in its own column, but fails to load inside a collection.
 - Settings, connections and query history are stored in `%APPDATA%\CQLient` on Windows, `~/Library/Application Support/CQLient` on macOS and `~/.config/CQLient` on Linux. Query history is plain text; statements containing `PASSWORD` are left out.
-- Session files are binary (compressed) but not encrypted, and contain your queries as written, including any password in them. **Open session…** also accepts plain JSON, the form `last-session.json` has. They name connections but never hold their settings or passwords. Results and unapplied row changes are not saved. The automatically kept last session, `last-session.json` next to the settings, leaves out statements containing `PASSWORD`.
+- Session files are binary (compressed) but not encrypted. Statements containing `PASSWORD` are left out, and so are table filters on a column of that name; everything else is saved as written. **Open session…** also accepts plain JSON, the form `last-session.json` has. They name connections but never hold their settings or passwords. Results and unapplied row changes are not saved. The same goes for the automatically kept last session, `last-session.json` next to the settings.
 - Saved passwords are encrypted with Windows DPAPI. On macOS and Linux CQLient asks each time; to add a keychain, implement `ISecretProtector` in `src/CQLient.Core/Storage/Stores.cs`.
 
 ## Test

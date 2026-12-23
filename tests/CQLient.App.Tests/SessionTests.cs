@@ -183,6 +183,37 @@ public class SessionTests
     });
 
     [AvaloniaFact]
+    public Task Session_files_leave_out_passwords() => InFolder(async folder =>
+    {
+        var (main, dialogs, _) = Start(folder);
+        await main.ConnectAsync(main.Connections[0]);
+        var plain = main.OpenQuery(main.Connections[0], "shop", "");
+        plain.Document.Text = "-- the password is elsewhere\nSELECT 1;";
+        var role = main.OpenQuery(main.Connections[0], "shop", "");
+        role.Document.Text = "SELECT 1;\nALTER ROLE x WITH PASSWORD = 'secret';\n-- ALTER ROLE y WITH password='secret';\nSELECT 2;";
+        await main.SaveSessionAsync();
+        Assert.Empty(dialogs.Shown);
+        Assert.Contains("without statements containing PASSWORD", main.Status);
+        Assert.Contains("secret", role.Document.Text); // the open tab is untouched
+
+        var saved = SavedSession.Load(dialogs.SavePath!);
+        Assert.DoesNotContain("secret", saved.ToJson());
+        var tabs = saved.Tabs.Cast<SavedQueryTab>().ToArray();
+        Assert.Equal(plain.Document.Text, tabs[0].Text);
+        Assert.Matches(@"^SELECT 1;\n/\*.*\*/;\n/\*.*\*/\nSELECT 2;$", tabs[1].Text);
+        Assert.All(tabs, t => Assert.False(t.IsUnsaved));
+
+        // Only the tab whose text is not completely in the file still asks before it closes.
+        Assert.False(main.HasSessionChanges);
+        Assert.Null(plain.UnsavedWork);
+        Assert.NotNull(role.UnsavedWork);
+        plain.Document.Text += " ";
+        dialogs.Answer = _ => false;
+        Assert.False(await main.ConfirmCloseAsync());
+        Assert.Contains($"{role.Title}: statements containing PASSWORD", ((ConfirmVm)dialogs.Shown.Single()).Message);
+    });
+
+    [AvaloniaFact]
     public Task Closing_offers_to_save_a_changed_session() => InFolder(async folder =>
     {
         var (main, dialogs, _) = Start(folder);

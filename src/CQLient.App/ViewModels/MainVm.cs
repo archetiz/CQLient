@@ -319,7 +319,15 @@ public sealed partial class MainVm : ObservableObject
     /// <summary>Whether the open tabs differ from the session file last saved or opened.</summary>
     public bool HasSessionChanges => Tabs.Count > 0 && CaptureSession().Content() != _savedContent;
 
-    /// <summary>Writes the open tabs to a file. Results and unapplied row changes are not part of it.</summary>
+    /// <summary>The open tabs with statements that session files leave out because they may contain a password.</summary>
+    private TabVm[] TabsWithPasswords()
+    {
+        var open = CaptureSession();
+        var kept = open.WithoutPasswords();
+        return Tabs.Where((_, i) => open.Tabs[i] != kept.Tabs[i]).ToArray();
+    }
+
+    /// <summary>Writes the open tabs to a file. Results, unapplied row changes and statements with passwords are not part of it.</summary>
     [RelayCommand(CanExecute = nameof(CanSaveSession))]
     public Task SaveSessionAsync() => TrySaveSessionAsync();
 
@@ -329,12 +337,17 @@ public sealed partial class MainVm : ObservableObject
         try
         {
             if (await Dialogs.PickSaveAsync(_sessionName, SavedSession.Extension) is not { } path) return false;
-            foreach (var tab in Tabs) tab.OnSessionSaved();
             var session = CaptureSession();
-            session.Save(path);
+            var incomplete = TabsWithPasswords();
+            (session with { Tabs = session.Tabs.Select(t => t is SavedQueryTab q ? q with { IsUnsaved = false } : t).ToArray() }).WithoutPasswords().Save(path);
+            // The others still hold text that is in no file, so closing them keeps asking.
+            foreach (var tab in Tabs.Except(incomplete)) tab.OnSessionSaved();
             _savedContent = session.Content();
             _sessionName = Path.GetFileNameWithoutExtension(path);
-            Status = $"Session saved to {path}" + (Tabs.OfType<TableTabVm>().Any(t => t.HasPending) ? ", without the row changes that are not applied yet" : "");
+            var left = new List<string>();
+            if (Tabs.OfType<TableTabVm>().Any(t => t.HasPending)) left.Add("the row changes that are not applied yet");
+            if (incomplete.Length > 0) left.Add("statements containing PASSWORD");
+            Status = $"Session saved to {path}" + (left.Count > 0 ? ", without " + string.Join(" and ", left) : "");
             return true;
         }
         catch (Exception e) { await ShowErrorAsync("Could not save the session", e); return false; }
@@ -366,7 +379,8 @@ public sealed partial class MainVm : ObservableObject
         if (!HasSessionChanges) return await ConfirmLosingAsync(Tabs);
         var message = (Tabs.Count == 1 ? "The open tab has" : $"The {Tabs.Count} open tabs have") + " changes that are not saved in a session file."
             + (kept ? " Without saving, “Reopen last session” can bring the tabs back the next time you start CQLient." : "");
-        var pending = Tabs.OfType<TableTabVm>().Select(t => t.UnsavedWork).OfType<string>().ToArray();
+        var pending = Tabs.OfType<TableTabVm>().Select(t => t.UnsavedWork).OfType<string>()
+            .Concat(TabsWithPasswords().Select(t => $"{t.Title}: statements containing PASSWORD")).ToArray();
         if (pending.Length > 0) message += "\n\nThese are lost either way, because sessions do not include them:\n" + string.Join("\n", pending);
         var dialog = new ConfirmVm("Save the session before closing?", message, "Save session…") { AlternateText = "Close without saving" };
         return await Dialogs.ShowAsync(dialog) && (dialog.ChoseAlternate || await TrySaveSessionAsync());
