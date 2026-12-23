@@ -193,6 +193,38 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task A_failed_check_of_a_static_column_is_explained()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        TableInfo rooms = new(w.Keyspace, "rooms", [new("house", CqlType.Of("int"), ColumnKind.PartitionKey), new("room", CqlType.Of("int"), ColumnKind.Clustering),
+            new("owner", CqlType.Of("text"), ColumnKind.Static), new("note", CqlType.Of("text"), ColumnKind.Regular)]);
+        w.Server.Add(rooms);
+        w.Server.Rows["rooms"] = [[1, 1, null, "a"], [1, 2, null, "b"]];
+        await w.Connection.ReloadSchemaAsync();
+        await w.Main.OpenTableAsync(w.Connection, rooms);
+        var tab = (TableTabVm)w.Main.SelectedTab!;
+        tab.UseConditions = true;
+        w.Server.ReplyApplied("IF EXISTS", false);
+        string? Problem() => w.Dialogs.Shown.Last().Error;
+
+        tab.Rows[0].Cells[2].Text = "Ann";
+        await tab.ReviewAsync();
+        Assert.Contains("no static value yet", Problem());
+        tab.UseBatch = true;
+        tab.Rows[1].Cells[3].Text = "c";
+        await tab.ReviewAsync();
+        Assert.Contains("no static value yet", Problem());
+
+        // With a regular column in the same row, the check is about the row and needs no such hint.
+        tab.Rows[1].Revert();
+        tab.Rows[0].Cells[3].Text = "c";
+        await tab.ReviewAsync();
+        Assert.Equal("UPDATE demo.rooms SET owner = 'Ann', note = 'c' WHERE house = 1 AND room = 1 IF EXISTS;", w.Server.Executed.Last());
+        Assert.Contains("did not meet", Problem());
+        Assert.DoesNotContain("static", Problem());
+    }
+
+    [AvaloniaFact]
     public async Task Paging_filters_and_export_work_together()
     {
         await using var w = await Workspace.ConnectedAsync();

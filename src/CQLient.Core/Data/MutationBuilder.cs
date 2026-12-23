@@ -34,7 +34,8 @@ public static class MutationBuilder
 
     /// <summary>
     /// One statement, or two when static and regular columns both change: an unconditional static write addresses the
-    /// partition, not the row. For counters, each value is the amount to add.
+    /// partition, not the row. With <paramref name="ifExists"/> they stay together, so that the condition is about the row: on a
+    /// static column alone it fails until the partition has a static value. For counters, each value is the amount to add.
     /// </summary>
     /// <param name="ttl">As for an insert, but only for the values changed here.</param>
     public static IReadOnlyList<string> Update(TableInfo table, IReadOnlyDictionary<string, string?> key,
@@ -44,7 +45,8 @@ public static class MutationBuilder
         if (columns.FirstOrDefault(c => c.IsKey) is { } k) throw new FormatException($"'{k.Name}' is part of the primary key and cannot be changed.");
 
         var result = new List<string>();
-        foreach (var group in columns.GroupBy(c => c.Kind == ColumnKind.Static).OrderByDescending(g => g.Key))
+        var together = ifExists && !table.IsCounter && columns.Any(c => c.Kind != ColumnKind.Static);
+        foreach (var group in columns.OrderByDescending(c => c.Kind == ColumnKind.Static).GroupBy(c => c.Kind == ColumnKind.Static && !together))
         {
             var set = group.Select(c =>
             {

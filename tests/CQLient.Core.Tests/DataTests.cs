@@ -24,8 +24,13 @@ public class DataTests
     [Fact]
     public void Update_splits_static_from_regular_changes()
     {
-        var statements = MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["v"] = null, ["st"] = "'x'" }, ifExists: true);
-        Assert.Equal(["UPDATE ks.\"Events\" SET st = 'x' WHERE pk = 1 IF EXISTS;", "UPDATE ks.\"Events\" SET v = null WHERE pk = 1 AND c1 = 2 AND c2 = 3 IF EXISTS;"], statements);
+        var statements = MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["v"] = null, ["st"] = "'x'" });
+        Assert.Equal(["UPDATE ks.\"Events\" SET st = 'x' WHERE pk = 1;", "UPDATE ks.\"Events\" SET v = null WHERE pk = 1 AND c1 = 2 AND c2 = 3;"], statements);
+
+        // With a condition they stay together, so that it checks the row.
+        string Guarded(Dictionary<string, string?> changes) => Assert.Single(MutationBuilder.Update(Table, Key, changes, ifExists: true));
+        Assert.Equal("UPDATE ks.\"Events\" SET st = 'x', v = null WHERE pk = 1 AND c1 = 2 AND c2 = 3 IF EXISTS;", Guarded(new() { ["v"] = null, ["st"] = "'x'" }));
+        Assert.Equal("UPDATE ks.\"Events\" SET st = 'x' WHERE pk = 1 IF EXISTS;", Guarded(new() { ["st"] = "'x'" }));
     }
 
     [Fact]
@@ -47,8 +52,8 @@ public class DataTests
     {
         Assert.EndsWith("VALUES (1, 2, 3) IF NOT EXISTS USING TTL 60;", MutationBuilder.Insert(Table, Key, ifNotExists: true, ttl: 60));
         Assert.EndsWith("VALUES (1, 2, 3) USING TTL 0;", MutationBuilder.Insert(Table, Key, ttl: 0));
-        var updates = MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["v"] = "'y'", ["st"] = "'x'" }, ifExists: true, ttl: 60);
-        Assert.Equal(["UPDATE ks.\"Events\" USING TTL 60 SET st = 'x' WHERE pk = 1 IF EXISTS;", "UPDATE ks.\"Events\" USING TTL 60 SET v = 'y' WHERE pk = 1 AND c1 = 2 AND c2 = 3 IF EXISTS;"], updates);
+        var updates = MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["v"] = "'y'", ["st"] = "'x'" }, ttl: 60);
+        Assert.Equal(["UPDATE ks.\"Events\" USING TTL 60 SET st = 'x' WHERE pk = 1;", "UPDATE ks.\"Events\" USING TTL 60 SET v = 'y' WHERE pk = 1 AND c1 = 2 AND c2 = 3;"], updates);
     }
 
     [Fact]

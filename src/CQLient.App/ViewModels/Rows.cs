@@ -113,6 +113,9 @@ public sealed class RowVm : ObservableObject
         catch (FormatException e) { throw new FormatException($"{c.Column.Name}: {e.Message}"); }
     });
 
+    /// <summary>Whether only static columns were edited, which belong to the partition rather than to this row.</summary>
+    public bool ChangesOnlyStatic => State == RowState.Modified && Cells.Where(c => c.IsModified).All(c => c.Column.Kind == ColumnKind.Static);
+
     /// <summary>What <see cref="ToStatements"/> writes, as far as other rows in a batch are concerned.</summary>
     public BatchRow ToBatchRow() => new(Literals(c => c.Column.IsKey), Literals(c => c.Column.Kind == ColumnKind.Static && State switch
     {

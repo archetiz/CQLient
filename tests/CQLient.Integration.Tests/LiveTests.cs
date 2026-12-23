@@ -90,6 +90,18 @@ public abstract class LiveTests(LiveServer live)
         await live.Run(MutationBuilder.Update(table, key, new Dictionary<string, string?> { ["v"] = null }).Single());
         Assert.Null((await live.Run("SELECT v FROM edits WHERE pk = 1 AND ck = 1")).Rows.Single()[0]);
 
+        // The first static value can be set along with a regular one if the row exists, but not on its own.
+        var both = new Dictionary<string, string?> { ["s"] = "'first'", ["v"] = "'v'" };
+        await live.Run(MutationBuilder.Insert(table, new Dictionary<string, string?> { ["pk"] = "5", ["ck"] = "1", ["v"] = "'v'" }));
+        async Task<bool?> Guarded(int ck, Dictionary<string, string?> changes) => (await live.Run(MutationBuilder.Update(table,
+            new Dictionary<string, string?> { ["pk"] = "5", ["ck"] = ck.ToString() }, changes, ifExists: true).Single())).Applied;
+        Assert.False(await Guarded(1, new() { ["s"] = "'first'" }));
+        Assert.False(await Guarded(2, both));
+        Assert.True(await Guarded(1, both));
+        Assert.True(await Guarded(1, new() { ["s"] = "'second'" }));
+        Assert.Equal("second", (await live.Run("SELECT s FROM edits WHERE pk = 5")).Rows.Single()[0]);
+        await live.Run("DELETE FROM edits WHERE pk = 5");
+
         // Conditional edits of a row that is gone report that and do not bring it back.
         key["ck"] = "99";
         Assert.False((await live.Run(MutationBuilder.Update(table, key, new Dictionary<string, string?> { ["v"] = "'ghost'" }, ifExists: true).Single())).Applied);
@@ -142,15 +154,13 @@ public abstract class LiveTests(LiveServer live)
         Assert.Equal(["1|1||v", "1|2||v", "2|1||v"], await Rows());
 
         // With conditions: every kind of statement at once, first with one that cannot be met.
-        // IF EXISTS on a static column alone needs the partition to have a static value already.
-        await live.Run("INSERT INTO batched (pk, s) VALUES (1, 'old')");
         string[] changes =
         [
             .. MutationBuilder.Update(table, Key(1, 1), new Dictionary<string, string?> { ["s"] = "'shared'", ["v"] = "'new'" }, ifExists: true, ttl: 1000),
             MutationBuilder.Delete(table, Key(1, 2), ifExists: true), MutationBuilder.Insert(table, Row(1, 3), ifNotExists: true)
         ];
         Assert.False((await live.Run(MutationBuilder.Batch([.. changes, MutationBuilder.Delete(table, Key(1, 99), ifExists: true)]))).Applied);
-        Assert.Equal(["1|1|old|v", "1|2|old|v", "2|1||v"], await Rows());
+        Assert.Equal(["1|1||v", "1|2||v", "2|1||v"], await Rows());
         Assert.True((await live.Run(MutationBuilder.Batch(changes))).Applied);
         Assert.Equal(["1|1|shared|new", "1|3|shared|v", "2|1||v"], await Rows());
 

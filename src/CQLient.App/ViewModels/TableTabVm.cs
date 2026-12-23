@@ -463,6 +463,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
             batch = MutationBuilder.Batch(statements);
         }
 
+        const string noStatic = "\nFor a change to static columns only, this also happens when the partition has no static value yet. If that is the case, untick “Check that rows exist”.";
         var done = 0;
         var applied = await Dialogs.ShowAsync(new ReviewVm(statements, async () =>
         {
@@ -471,7 +472,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
                 try
                 {
                     if ((await Session.ExecuteAsync(new(batch))).Applied == false)
-                        throw new InvalidOperationException("Nothing was written: the server's data did not meet the conditions of every statement.");
+                        throw new InvalidOperationException("Nothing was written: the server's data did not meet the conditions of every statement." + (work.Any(w => w.Row.ChangesOnlyStatic) ? noStatic : ""));
                 }
                 catch (Exception e) when (CqlErrors.IsUncertain(e))
                 {
@@ -485,7 +486,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
             {
                 foreach (var cql in work[done].Cql)
                     if ((await Session.ExecuteAsync(new(cql))).Applied == false)
-                        throw new InvalidOperationException($"{done} of {work.Count} rows written. The server's data did not meet the condition of:\n{cql}");
+                        throw new InvalidOperationException($"{done} of {work.Count} rows written. The server's data did not meet the condition of:\n{cql}{(work[done].Row.ChangesOnlyStatic ? noStatic : "")}");
                 done++;
             }
             return true;
