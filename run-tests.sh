@@ -15,7 +15,7 @@ run() { # name, project, optional filter
 }
 run core CQLient.Core.Tests
 run live CQLient.Integration.Tests
-for class in WorkflowTests RenderTests InteractionTests TableViewTests ToolbarTests; do run "$class" CQLient.App.Tests -class "CQLient.App.Tests.$class"; done
+for class in WorkflowTests RenderTests InteractionTests TableViewTests ToolbarTests LayoutTests; do run "$class" CQLient.App.Tests -class "CQLient.App.Tests.$class"; done
 
 status=0
 for i in "${!pids[@]}"; do

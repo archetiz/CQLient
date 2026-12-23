@@ -56,12 +56,21 @@
               </StackPanel>
             </Grid>
           </Border>
-          <Grid RowDefinitions="96,5,*">
-            <Border Background="{DynamicResource Surface}"><v:CqlEditor /></Border>
-            <GridSplitter Grid.Row="1" Background="{DynamicResource Line}" ResizeDirection="Rows" />
-            <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding IsBusy}" MinHeight="5" />
-            <v:ResultGrid Grid.Row="2" Columns="{Binding Columns}" Rows="{Binding Rows}" RowOffset="{Binding RowOffset}" IsEditable="{Binding IsEditable}" />
-          </Grid>
+          <v:DockSplit Name="QuerySplit" Placement="{Binding Main.TableQueryLayout, Mode=TwoWay}" IsBusy="{Binding IsBusy}" DefaultSide="Top" DefaultWidth="360" DefaultHeight="96">
+            <DockPanel Background="{DynamicResource Surface}">
+              <v:DockGrip DockPanel.Dock="Right" PanelName="query" VerticalAlignment="Top" Margin="0,4,6,0" Padding="6"><PathIcon Classes="grip" /></v:DockGrip>
+              <v:CqlEditor />
+            </DockPanel>
+            <DockPanel>
+              <v:DockGrip DockPanel.Dock="Top" PanelName="results" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,4">
+                <DockPanel>
+                  <PathIcon Classes="grip" DockPanel.Dock="Right" />
+                  <TextBlock Text="Results" FontWeight="SemiBold" />
+                </DockPanel>
+              </v:DockGrip>
+              <v:ResultGrid Columns="{Binding Columns}" Rows="{Binding Rows}" RowOffset="{Binding RowOffset}" IsEditable="{Binding IsEditable}" />
+            </DockPanel>
+          </v:DockSplit>
         </DockPanel>
       </TabItem>
       <TabItem Header="Chart"><v:ChartView DataContext="{Binding Chart}" /></TabItem>

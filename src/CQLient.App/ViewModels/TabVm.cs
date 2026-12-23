@@ -19,7 +19,7 @@ public interface ICqlEditorHost
 
 public abstract partial class TabVm(MainVm main, ConnectionVm connection) : ObservableObject
 {
-    protected MainVm Main { get; } = main;
+    public MainVm Main { get; } = main;
     public ConnectionVm Connection { get; } = connection;
     public IDialogs Dialogs => Main.Dialogs;
     [ObservableProperty] private string _title = "";

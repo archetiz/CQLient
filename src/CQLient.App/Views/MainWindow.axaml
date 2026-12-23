@@ -11,13 +11,20 @@
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Classes="muted" Text="{Binding Status}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-          <TextBlock Classes="label" Text="Theme" />
+          <Button Content="Reset layout" Command="{Binding ResetLayoutCommand}" ToolTip.Tip="Put the panels and the window size back to their defaults" />
+          <TextBlock Classes="label" Text="Theme" Margin="8,0,0,0" />
           <ComboBox ItemsSource="{x:Static vm:MainVm.Themes}" SelectedItem="{Binding Theme}" MinWidth="96" AutomationProperties.Name="Theme" />
         </StackPanel>
       </Grid>
     </Border>
-    <Grid ColumnDefinitions="336,4,*">
+    <v:DockSplit Name="ExplorerSplit" Placement="{Binding ExplorerLayout, Mode=TwoWay}" DefaultSide="Left" DefaultWidth="336" DefaultHeight="260">
       <DockPanel Background="{DynamicResource Surface}">
+        <v:DockGrip DockPanel.Dock="Top" PanelName="Explorer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6">
+          <DockPanel>
+            <PathIcon Classes="grip" DockPanel.Dock="Right" />
+            <TextBlock Text="Explorer" FontWeight="SemiBold" />
+          </DockPanel>
+        </v:DockGrip>
         <Border Classes="bar" DockPanel.Dock="Top">
           <StackPanel Spacing="6">
             <WrapPanel ItemSpacing="6" LineSpacing="6">
@@ -54,8 +61,7 @@
           </StackPanel>
         </Panel>
       </DockPanel>
-      <GridSplitter Grid.Column="1" Background="{DynamicResource Line}" />
-      <Panel Grid.Column="2">
+      <Panel>
         <TabControl Name="Documents" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" Padding="0" IsVisible="{Binding !HasNoTabs}">
           <TabControl.ItemTemplate>
             <DataTemplate x:DataType="vm:TabVm">
@@ -73,6 +79,6 @@
           <TextBlock Classes="muted" Text="Double-click a connection to connect, or a table to open it." />
         </StackPanel>
       </Panel>
-    </Grid>
+    </v:DockSplit>
   </DockPanel>
 </Window>

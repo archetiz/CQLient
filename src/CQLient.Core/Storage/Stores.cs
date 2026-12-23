@@ -45,6 +45,23 @@ public sealed record AppSettings
 {
     public string Theme { get; init; } = "System";
     public int PageSize { get; init; } = 100;
+    public InterfaceLayout Layout { get; init; } = new();
+}
+
+public enum PanelSide { Left, Right, Top, Bottom }
+
+/// <summary>Where the user put a panel; null keeps the default. Width applies on the left and right, height at the top and bottom.</summary>
+public sealed record PanelLayout(PanelSide? Side = null, double? Width = null, double? Height = null);
+
+/// <summary>The size of the window when it is not maximized.</summary>
+public sealed record WindowLayout(double Width, double Height, bool IsMaximized);
+
+public sealed record InterfaceLayout
+{
+    public PanelLayout? Explorer { get; init; }
+    public PanelLayout? Results { get; init; }
+    public PanelLayout? TableQuery { get; init; }
+    public WindowLayout? Window { get; init; }
 }
 
 public sealed record HistoryEntry(DateTimeOffset Time, string Connection, string? Keyspace, string Cql, bool Succeeded);

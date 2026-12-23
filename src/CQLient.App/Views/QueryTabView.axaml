@@ -22,85 +22,94 @@
     <Border Classes="errorBar" DockPanel.Dock="Top" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
       <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
     </Border>
-    <Grid RowDefinitions="2*,5,3*">
-      <Border Background="{DynamicResource Surface}"><v:CqlEditor AutoFocus="True" /></Border>
-      <GridSplitter Grid.Row="1" Background="{DynamicResource Line}" ResizeDirection="Rows" />
-      <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding IsBusy}" MinHeight="5" />
-      <TabControl Grid.Row="2" SelectedIndex="{Binding Panel}" Padding="0">
-        <TabItem Header="Results">
-          <DockPanel>
-            <Border Classes="bar" DockPanel.Dock="Top" IsVisible="{Binding HasResults}">
-              <WrapPanel ItemSpacing="8">
-                <ComboBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" />
-                <TextBlock Classes="label" Text="{Binding SelectedResult.Summary}" />
-                <Button Content="Load more" Command="{Binding LoadMoreCommand}" IsEnabled="{Binding SelectedResult.HasMore, FallbackValue=False}" />
-                <Button Content="Export…" Command="{Binding ExportCommand}" />
-              </WrapPanel>
-            </Border>
+    <v:DockSplit Name="ResultsSplit" Placement="{Binding Main.ResultsLayout, Mode=TwoWay}" IsBusy="{Binding IsBusy}"
+                 DefaultSide="Bottom" DefaultWidth="0.5" DefaultHeight="0.6" IsProportional="True">
+      <Panel>
+        <TabControl SelectedIndex="{Binding Panel}" Padding="0">
+          <TabControl.Styles>
+            <!-- Leaves room for the grip. -->
+            <Style Selector="TabControl /template/ ItemsPresenter#PART_ItemsPresenter"><Setter Property="Margin" Value="0,0,36,0" /></Style>
+          </TabControl.Styles>
+          <TabItem Header="Results">
+            <DockPanel>
+              <Border Classes="bar" DockPanel.Dock="Top" IsVisible="{Binding HasResults}">
+                <WrapPanel ItemSpacing="8">
+                  <ComboBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" />
+                  <TextBlock Classes="label" Text="{Binding SelectedResult.Summary}" />
+                  <Button Content="Load more" Command="{Binding LoadMoreCommand}" IsEnabled="{Binding SelectedResult.HasMore, FallbackValue=False}" />
+                  <Button Content="Export…" Command="{Binding ExportCommand}" />
+                </WrapPanel>
+              </Border>
+              <Panel>
+                <v:ResultGrid Columns="{Binding SelectedResult.Columns}" Rows="{Binding SelectedResult.Rows}" IsVisible="{Binding HasResults}" />
+                <TextBlock Classes="muted" Text="Results appear here after you run a statement." HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasResults}" />
+              </Panel>
+            </DockPanel>
+          </TabItem>
+          <TabItem Header="Chart">
             <Panel>
-              <v:ResultGrid Columns="{Binding SelectedResult.Columns}" Rows="{Binding SelectedResult.Rows}" IsVisible="{Binding HasResults}" />
-              <TextBlock Classes="muted" Text="Results appear here after you run a statement." HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasResults}" />
+              <v:ChartView DataContext="{Binding SelectedResult.Chart}" IsVisible="{Binding $parent[UserControl].((vm:QueryTabVm)DataContext).HasResults, FallbackValue=False}" />
+              <TextBlock Classes="muted" Text="Run a query to chart its rows." HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasResults}" />
             </Panel>
-          </DockPanel>
-        </TabItem>
-        <TabItem Header="Chart">
-          <Panel>
-            <v:ChartView DataContext="{Binding SelectedResult.Chart}" IsVisible="{Binding $parent[UserControl].((vm:QueryTabVm)DataContext).HasResults, FallbackValue=False}" />
-            <TextBlock Classes="muted" Text="Run a query to chart its rows." HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasResults}" />
-          </Panel>
-        </TabItem>
-        <TabItem Header="Messages">
-          <ScrollViewer Background="{DynamicResource Surface}">
-            <ItemsControl ItemsSource="{Binding Messages}" Margin="12,8">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:MessageVm">
-                  <Grid ColumnDefinitions="70,*" Margin="0,3">
-                    <TextBlock Classes="muted" Text="{Binding Time}" />
-                    <Panel Grid.Column="1">
-                      <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding !IsError}" />
-                      <SelectableTextBlock Text="{Binding Text, StringFormat='Error: {0}'}" TextWrapping="Wrap" IsVisible="{Binding IsError}" Foreground="{DynamicResource Danger}" />
-                    </Panel>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </TabItem>
-        <TabItem Header="Trace">
-          <DockPanel Background="{DynamicResource Surface}">
-            <TextBlock DockPanel.Dock="Top" Text="{Binding TraceSummary}" Margin="12,8" TextWrapping="Wrap" />
-            <DataGrid ItemsSource="{Binding Trace.Events}" IsReadOnly="True" IsVisible="{Binding Trace, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <DataGrid.Columns>
-                <DataGridTextColumn Header="Elapsed" Binding="{Binding Elapsed, Converter={x:Static vm:Labels.Milliseconds}}" Width="110" />
-                <DataGridTextColumn Header="Activity" Binding="{Binding Activity}" Width="*" />
-                <DataGridTextColumn Header="Node" Binding="{Binding Source}" Width="130" />
-                <DataGridTextColumn Header="Thread" Binding="{Binding Thread}" Width="130" />
-              </DataGrid.Columns>
-            </DataGrid>
-          </DockPanel>
-        </TabItem>
-        <TabItem Header="History">
-          <DockPanel Background="{DynamicResource Surface}">
-            <Border Classes="bar" DockPanel.Dock="Top">
-              <WrapPanel ItemSpacing="8">
-                <TextBlock Classes="label" Text="Double-click a statement to add it to the editor." />
-                <Button Content="Clear…" Command="{Binding ClearHistoryCommand}" />
-              </WrapPanel>
-            </Border>
-            <ListBox ItemsSource="{Binding History}" DoubleTapped="HistoryDoubleTapped" Background="Transparent">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="st:HistoryEntry">
-                  <Grid ColumnDefinitions="150,140,*">
-                    <TextBlock Classes="muted" Text="{Binding Time, Converter={x:Static vm:Labels.LocalTime}}" />
-                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Keyspace}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{Binding Cql}" FontFamily="{StaticResource Mono}" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                  </Grid>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </DockPanel>
-        </TabItem>
-      </TabControl>
-    </Grid>
+          </TabItem>
+          <TabItem Header="Messages">
+            <ScrollViewer Background="{DynamicResource Surface}">
+              <ItemsControl ItemsSource="{Binding Messages}" Margin="12,8">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MessageVm">
+                    <Grid ColumnDefinitions="70,*" Margin="0,3">
+                      <TextBlock Classes="muted" Text="{Binding Time}" />
+                      <Panel Grid.Column="1">
+                        <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding !IsError}" />
+                        <SelectableTextBlock Text="{Binding Text, StringFormat='Error: {0}'}" TextWrapping="Wrap" IsVisible="{Binding IsError}" Foreground="{DynamicResource Danger}" />
+                      </Panel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="Trace">
+            <DockPanel Background="{DynamicResource Surface}">
+              <TextBlock DockPanel.Dock="Top" Text="{Binding TraceSummary}" Margin="12,8" TextWrapping="Wrap" />
+              <DataGrid ItemsSource="{Binding Trace.Events}" IsReadOnly="True" IsVisible="{Binding Trace, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Elapsed" Binding="{Binding Elapsed, Converter={x:Static vm:Labels.Milliseconds}}" Width="110" />
+                  <DataGridTextColumn Header="Activity" Binding="{Binding Activity}" Width="*" />
+                  <DataGridTextColumn Header="Node" Binding="{Binding Source}" Width="130" />
+                  <DataGridTextColumn Header="Thread" Binding="{Binding Thread}" Width="130" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </TabItem>
+          <TabItem Header="History">
+            <DockPanel Background="{DynamicResource Surface}">
+              <Border Classes="bar" DockPanel.Dock="Top">
+                <WrapPanel ItemSpacing="8">
+                  <TextBlock Classes="label" Text="Double-click a statement to add it to the editor." />
+                  <Button Content="Clear…" Command="{Binding ClearHistoryCommand}" />
+                </WrapPanel>
+              </Border>
+              <ListBox ItemsSource="{Binding History}" DoubleTapped="HistoryDoubleTapped" Background="Transparent">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="st:HistoryEntry">
+                    <Grid ColumnDefinitions="150,140,*">
+                      <TextBlock Classes="muted" Text="{Binding Time, Converter={x:Static vm:Labels.LocalTime}}" />
+                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Keyspace}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="2" Text="{Binding Cql}" FontFamily="{StaticResource Mono}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </TabItem>
+        </TabControl>
+        <v:DockGrip PanelName="results" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,6,0" Padding="6"><PathIcon Classes="grip" /></v:DockGrip>
+      </Panel>
+      <DockPanel Background="{DynamicResource Surface}">
+        <v:DockGrip DockPanel.Dock="Right" PanelName="query" VerticalAlignment="Top" Margin="0,4,6,0" Padding="6"><PathIcon Classes="grip" /></v:DockGrip>
+        <v:CqlEditor AutoFocus="True" />
+      </DockPanel>
+    </v:DockSplit>
   </DockPanel>
 </UserControl>

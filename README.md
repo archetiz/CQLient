@@ -18,6 +18,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 - **Charts:** bar, line, scatter and histogram over the loaded rows, saved as PNG.
 - **Export:** CSV, JSON or CQL `INSERT` statements, for the loaded rows or everything that matches.
 - **Schema:** create, alter and drop. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
+- **Layout:** drag a panel by its dotted grip (the **Explorer** title, the query or results of a query or table tab) to any side, or click the grip to choose one. Positions, sizes and the window size are kept between sessions; **Reset layout** at the bottom restores the defaults.
 
 | Keys (Cmd instead of Ctrl on macOS) | |
 |---|---|

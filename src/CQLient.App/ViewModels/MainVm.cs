@@ -114,6 +114,33 @@ public sealed partial class MainVm : ObservableObject
         }
     }
 
+    // ---- layout ----
+
+    /// <summary>Shared by all tabs of a kind, so a panel stays where it was put when switching tabs.</summary>
+    public PanelLayout? ExplorerLayout { get => Settings.Layout.Explorer; set => SaveLayout(Settings.Layout with { Explorer = value }); }
+    public PanelLayout? ResultsLayout { get => Settings.Layout.Results; set => SaveLayout(Settings.Layout with { Results = value }); }
+    public PanelLayout? TableQueryLayout { get => Settings.Layout.TableQuery; set => SaveLayout(Settings.Layout with { TableQuery = value }); }
+    public WindowLayout? WindowLayout { get => Settings.Layout.Window; set => SaveLayout(Settings.Layout with { Window = value }); }
+    public event Action? LayoutReset;
+
+    private void SaveLayout(InterfaceLayout layout)
+    {
+        if (layout == Settings.Layout) return;
+        try { SaveSettings(Settings with { Layout = layout }); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status = "Could not save the layout: " + e.Message; }
+        OnPropertyChanged(nameof(ExplorerLayout));
+        OnPropertyChanged(nameof(ResultsLayout));
+        OnPropertyChanged(nameof(TableQueryLayout));
+    }
+
+    [RelayCommand]
+    public void ResetLayout()
+    {
+        SaveLayout(new());
+        LayoutReset?.Invoke();
+        Status = "Layout reset";
+    }
+
     private Task ShowErrorAsync(string title, Exception e) => Dialogs.ShowAsync(new ConfirmVm(title, CqlErrors.Describe(e), "Close") { IsMessage = true });
 
     // ---- connections ----

@@ -1,19 +1,27 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using CQLient.App.ViewModels;
+using CQLient.Core.Storage;
 
 namespace CQLient.App.Views;
 
 public partial class MainWindow : Window
 {
     private bool _closeConfirmed;
+    private readonly Size _defaultSize;
+    private Size _normalSize;
 
     public MainWindow()
     {
         InitializeComponent();
+        _normalSize = _defaultSize = new Size(Width, Height);
+        // Maximizing can report the new size before the new state, so look at both once they have settled.
+        SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => { if (WindowState == WindowState.Normal) _normalSize = ClientSize; });
         // Tree items mark double taps as handled when they expand, so ask for handled ones too.
         Tree.AddHandler(DoubleTappedEvent, TreeDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         Documents.AddHandler(PointerReleasedEvent, (_, e) =>
@@ -33,6 +41,12 @@ public partial class MainWindow : Window
         var app = (App)Avalonia.Application.Current!;
         app.ApplyTheme(main.Settings.Theme);
         main.ThemeChanged += app.ApplyTheme;
+        if (main.WindowLayout is { } saved) RestoreSize(saved);
+        main.LayoutReset += () =>
+        {
+            WindowState = WindowState.Normal;
+            (Width, Height) = (_defaultSize.Width, _defaultSize.Height);
+        };
 
         // Ctrl on Windows and Linux, Cmd on macOS.
         var command = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
@@ -48,6 +62,16 @@ public partial class MainWindow : Window
         Bind(Key.F5, KeyModifiers.None, () => Run(false));
         Bind(Key.F5, KeyModifiers.Shift, () => Run(true));
         Bind(Key.Enter, command, () => Run(false));
+    }
+
+    private void RestoreSize(WindowLayout saved)
+    {
+        // The window may have been sized on a larger screen.
+        var screen = Screens.Primary is { } s ? s.WorkingArea.Size.ToSize(s.Scaling) : Size.Infinity;
+        Width = Math.Max(MinWidth, Math.Min(saved.Width, screen.Width));
+        Height = Math.Max(MinHeight, Math.Min(saved.Height, screen.Height));
+        _normalSize = new Size(Width, Height);
+        if (saved.IsMaximized) WindowState = WindowState.Maximized;
     }
 
     private NodeVm? NodeAt(object? source) => (source as Avalonia.Visual)?.FindAncestorOfType<TreeViewItem>(true)?.DataContext as NodeVm;
@@ -96,6 +120,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (!await main.ConfirmLosingAsync(main.Tabs)) return;
         _closeConfirmed = true;
+        main.WindowLayout = new(_normalSize.Width, _normalSize.Height, WindowState == WindowState.Maximized);
         // Leave promptly even if a server no longer answers.
         await Task.WhenAny(main.ShutdownAsync(), Task.Delay(2000));
         Close();
