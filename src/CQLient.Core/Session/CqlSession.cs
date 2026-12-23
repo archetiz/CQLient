@@ -170,6 +170,7 @@ public sealed class CqlSession : ICqlSession
             var schema = await ReadSchemaAsync(ct).ConfigureAwait(false);
             const string note = "-- Rebuilt from schema tables; storage options are not included.\n";
             if (name is not null && schema.Table(keyspace, name) is { } table) return note + DdlBuilder.Describe(table);
+            if (kind == "TYPE" && name is not null && schema.Type(keyspace, name) is { } type) return note + DdlBuilder.CreateType(type);
             if (name is null && schema.Keyspace(keyspace) is { } ks)
                 return note + string.Join("\n\n", ks.Types.Select(DdlBuilder.CreateType).Concat(ks.Tables.Concat(ks.Views).Select(DdlBuilder.Describe)));
             throw;

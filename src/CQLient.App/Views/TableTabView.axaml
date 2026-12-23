@@ -80,6 +80,7 @@
             <WrapPanel ItemSpacing="6">
               <Button Content="Add column…" Command="{Binding AddColumnCommand}" />
               <Button Content="New index…" Command="{Binding CreateIndexCommand}" />
+              <Button Content="New materialized view…" Command="{Binding CreateViewCommand}" IsEnabled="{Binding CanCreateView}" />
               <Button Content="Table options…" Command="{Binding EditOptionsCommand}" />
             </WrapPanel>
           </Border>

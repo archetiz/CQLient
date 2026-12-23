@@ -96,7 +96,7 @@ public class RenderTests
         DialogVm[] dialogs =
         [
             new ConnectionDialogVm(null, new NoSecrets()), new KeyspaceDialogVm(w.Connection) { Name = "shop" }, draft, new TypeDialogVm(w.Connection, ks),
-            new AddColumnVm(w.Connection, readings), new IndexDialogVm(w.Connection, readings), new TableOptionsVm(w.Connection, readings),
+            new AddColumnVm(w.Connection, readings), new IndexDialogVm(w.Connection, readings), new ViewDialogVm(w.Connection, readings) { Name = "by_humidity" }, new TableOptionsVm(w.Connection, readings),
             new RenameColumnVm(w.Connection, readings, "at"),
             new ExportVm(new("readings", [], [], null, readings), w.Dialogs), new PasswordVm("admin", "prod"),
             new ConfirmVm("Drop table orders?", "The table and all of its data will be deleted. This cannot be undone.", "Drop") { RequiredText = "orders", Detail = "DROP TABLE shop.orders;", IsDanger = true },

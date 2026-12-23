@@ -13,6 +13,8 @@ public sealed record SavedConnection(Guid Id, string Name, string Hosts);
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Kind")]
 [JsonDerivedType(typeof(SavedQueryTab), "Query")]
 [JsonDerivedType(typeof(SavedTableTab), "Table")]
+[JsonDerivedType(typeof(SavedTypeTab), "Type")]
+[JsonDerivedType(typeof(SavedIndexTab), "Index")]
 public abstract record SavedTab(SavedConnection Connection);
 
 /// <param name="IsUnsaved">The text was neither run nor saved to a file of the user's; only the last session records this.</param>
@@ -27,12 +29,20 @@ public sealed record SavedFilter(string Column, string Operator, string Value);
 public sealed record SavedTableTab(SavedConnection Connection, string Keyspace, string Table, string Text, int Caret, string Executed,
     bool IsFilterQuery, IReadOnlyList<SavedFilter> Filters, decimal? Limit, bool UseConditions) : SavedTab(Connection);
 
+/// <summary>A schema object without rows. Its content is read from the server again.</summary>
+public abstract record SavedObjectTab(SavedConnection Connection, string Keyspace, string Name) : SavedTab(Connection);
+public sealed record SavedTypeTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
+public sealed record SavedIndexTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
+
 /// <summary>The open tabs, in order.</summary>
 /// <param name="IsUnsaved">Differs from the file the user saved, if any; only the last session records this.</param>
 public sealed partial record SavedSession(int Version, int SelectedTab, IReadOnlyList<SavedTab> Tabs, bool IsUnsaved = false)
 {
     public const string Extension = "cqlsession";
-    public const int CurrentVersion = 1;
+    /// <summary>Version 2 added type and index tabs.</summary>
+    public const int CurrentVersion = 2;
+    /// <summary>The oldest version that can hold these tabs, so older releases still open the sessions they understand.</summary>
+    public static int VersionFor(IEnumerable<SavedTab> tabs) => tabs.Any(t => t is SavedObjectTab) ? 2 : 1;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -114,7 +124,7 @@ public sealed partial record SavedSession(int Version, int SelectedTab, IReadOnl
                     throw new FormatException(Newer);
             // The serializer lets null list elements through.
             if (JsonSerializer.Deserialize<SavedSession>(text, Json) is { } session
-                && session.Tabs.All(t => t is SavedQueryTab || (t is SavedTableTab table && table.Filters.All(f => f is not null))))
+                && session.Tabs.All(t => t is SavedQueryTab or SavedObjectTab || (t is SavedTableTab table && table.Filters.All(f => f is not null))))
                 return session;
         }
         catch (Exception e) when (e is JsonException or NotSupportedException or InvalidDataException) { }

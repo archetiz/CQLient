@@ -40,8 +40,11 @@ public class SessionTests
         }
         public Task<SchemaSnapshot> ReadSchemaAsync(CancellationToken ct = default) => Task.FromResult(new SchemaSnapshot([new("shop", new Dictionary<string, string>(), true)
         {
-            Tables = [new("shop", "people", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("name", CqlType.Of("text"), ColumnKind.Regular)])]
+            Tables = [new("shop", "people", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("name", CqlType.Of("text"), ColumnKind.Regular)])
+                { Indexes = HasObjects ? [new("shop", "people", "by_name", "name", "COMPOSITES")] : [] }],
+            Types = HasObjects ? [new("shop", "address", [("zip", CqlType.Of("int"))])] : []
         }]));
+        public bool HasObjects { get; set; } = true;
         public Task<string> DescribeAsync(string kind, string keyspace, string? name = null, CancellationToken ct = default) => Task.FromResult("");
         public Task<TraceInfo> ReadTraceAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => default;
@@ -181,6 +184,37 @@ public class SessionTests
         // It was never saved to a file, so it still asks.
         Assert.NotNull(query.UnsavedWork);
         Assert.True(main.HasSessionChanges);
+    });
+
+    [AvaloniaFact]
+    public Task Types_and_indexes_are_part_of_a_session() => InFolder(async folder =>
+    {
+        var (first, firstDialogs, _) = Start(folder);
+        var connection = first.Connections[0];
+        await first.ConnectAsync(connection);
+        first.OpenQuery(connection, "shop", "");
+        await first.SaveSessionAsync();
+        Assert.Equal(1, SavedSession.Load(firstDialogs.SavePath!).Version); // older releases can still read it
+        await first.OpenTypeAsync(connection, "shop", "address");
+        await first.OpenIndexAsync(connection, "shop", "by_name");
+        await first.SaveSessionAsync();
+        Assert.Equal(2, SavedSession.Load(firstDialogs.SavePath!).Version);
+        Assert.False(first.HasSessionChanges);
+
+        var (main, dialogs, _) = Start(folder);
+        await main.OpenSessionAsync();
+        Assert.Empty(dialogs.Shown);
+        Assert.Equal(new("zip", "int"), Assert.Single(Assert.IsType<TypeTabVm>(main.Tabs[1]).Details));
+        Assert.Equal("people", Assert.Single(Assert.IsType<IndexTabVm>(main.SelectedTab).Links).Name);
+
+        // Those that are gone are reported; the rest still opens.
+        var (other, otherDialogs, server) = Start(folder);
+        server.HasObjects = false;
+        await other.OpenSessionAsync();
+        Assert.Single(other.Tabs);
+        var message = ((ConfirmVm)otherDialogs.Shown.Single()).Message;
+        Assert.Contains("shop.address: this type no longer exists", message);
+        Assert.Contains("shop.by_name: this index no longer exists", message);
     });
 
     [AvaloniaFact]

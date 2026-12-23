@@ -24,6 +24,9 @@ public sealed record CqlType(string Name)
     public bool IsNumeric => !IsUdt && Name is "bigint" or "counter" or "decimal" or "double" or "float" or "int"
         or "smallint" or "tinyint" or "varint";
 
+    /// <summary>Whether this is the given user-defined type or contains it.</summary>
+    public bool Uses(string userType) => (IsUdt && Name == userType) || Args.Any(a => a.Uses(userType));
+
     // Records compare list members by reference; types are equal when they read the same.
     public bool Equals(CqlType? other) => other is not null && IsUdt == other.IsUdt && ToString() == other.ToString() && Fields.SequenceEqual(other.Fields);
     public override int GetHashCode() => ToString().GetHashCode();

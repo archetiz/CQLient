@@ -91,6 +91,27 @@ public class DataTests
         Assert.Throws<FormatException>(() => DdlBuilder.CreateTable(Table with { Columns = [Col("a", "list<int>", ColumnKind.PartitionKey)] }));
     }
 
+    [Fact]
+    public void Create_view_renders_and_checks_its_key()
+    {
+        ColumnInfo id = Col("id", "int", ColumnKind.PartitionKey), at = Col("At", "int", ColumnKind.Clustering), name = Col("name", "text", ColumnKind.Regular),
+            city = Col("city", "text", ColumnKind.Regular), tags = Col("tags", "set<text>", ColumnKind.Regular), st = Col("st", "int", ColumnKind.Static);
+        var table = new TableInfo("ks", "t", [id, at, st, city, name, tags]);
+        ColumnInfo Key(ColumnInfo c, bool descending = false) => c with { Kind = ColumnKind.Clustering, Descending = descending };
+        var byName = name with { Kind = ColumnKind.PartitionKey };
+        Assert.Equal("CREATE MATERIALIZED VIEW ks.v AS\n    SELECT name, \"At\", id, tags\n    FROM ks.t\n    WHERE name IS NOT NULL AND \"At\" IS NOT NULL AND id IS NOT NULL\n"
+            + "    PRIMARY KEY (name, \"At\", id)\n    WITH CLUSTERING ORDER BY (\"At\" DESC, id ASC);", DdlBuilder.CreateView(table, "v", [byName, Key(at, true), Key(id), tags]));
+
+        void Rejects(string reason, params ColumnInfo[] columns) =>
+            Assert.Contains(reason, Assert.Throws<FormatException>(() => DdlBuilder.CreateView(table, "v", columns)).Message);
+        Rejects("partition key", Key(id), Key(at));
+        Rejects("'At'", byName, Key(id));
+        Rejects("Only one", byName, Key(city), Key(id), Key(at));
+        Rejects("Static", id, at, st);
+        Rejects("cannot be set<text>", id, at, Key(tags));
+        Assert.Throws<FormatException>(() => DdlBuilder.CreateView(table, "", [id, at]));
+    }
+
     private static readonly ResultColumn[] Columns =
         [new("id", CqlType.Of("int"), "ks", "t"), new("s", CqlType.Of("text"), "ks", "t"), new("tags", CqlType.Parse("set<text>"), "ks", "t")];
 

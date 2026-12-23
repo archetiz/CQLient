@@ -131,6 +131,63 @@ public class InteractionTests
     }
 
     [AvaloniaFact]
+    public async Task Tree_opens_views_types_and_indexes()
+    {
+        var (w, window) = await OpenAsync();
+        await using var _ = w;
+        await w.Run($"CREATE TYPE {w.Keyspace}.zz_address (street text, zip int)");
+        await w.Run($"CREATE TYPE {w.Keyspace}.zz_contact (home frozen<zz_address>)");
+        await w.Run($"CREATE TABLE {w.Keyspace}.zz_shops (id int PRIMARY KEY, name text, places list<frozen<zz_address>>)");
+        await w.Run($"CREATE INDEX zz_by_name ON {w.Keyspace}.zz_shops (name)");
+        await w.Run($"CREATE MATERIALIZED VIEW {w.Keyspace}.zz_names AS SELECT id, name FROM {w.Keyspace}.zz_shops WHERE name IS NOT NULL AND id IS NOT NULL PRIMARY KEY (name, id)");
+        await w.Connection.ReloadSchemaAsync();
+        w.Main.Filter = "zz_";
+        await Settle();
+        TextBlock Text(string text) => window.GetVisualDescendants().OfType<TreeViewItem>().First(i => i.DataContext is NodeVm n && n.Title == text && n.Keyspace?.Name == w.Keyspace)
+            .GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
+        async Task<T> Opened<T>() where T : TabVm
+        {
+            for (var i = 0; i < 100 && w.Main.SelectedTab is not T { IsBusy: false }; i++) await Task.Delay(50);
+            var tab = Assert.IsType<T>(w.Main.SelectedTab);
+            Assert.Null(tab.Error);
+            return tab;
+        }
+
+        await Click(window, Text("zz_names"), times: 2);
+        Assert.True((await Opened<TableTabVm>()).Table.IsView);
+
+        await Click(window, Text("zz_address"));
+        await Press(window, PhysicalKey.Enter);
+        var type = await Opened<TypeTabVm>();
+        Assert.Equal([new("street", "text"), new("zip", "int")], type.Details);
+        Assert.Equal([("zz_shops", "places"), ("zz_contact", "home")], type.Links.Select(l => (l.Name, l.Detail)));
+        Assert.Contains("CREATE TYPE", type.Ddl);
+        await RenderTests.Capture(window, "25-type");
+
+        await Click(window, Text("zz_by_name"), times: 2);
+        var index = await Opened<IndexTabVm>();
+        Assert.Equal("name", index.Details[0].Value);
+        Assert.Contains("INDEX", index.Ddl);
+        await RenderTests.Capture(window, "26-index");
+        await index.Links.Single().Open.ExecuteAsync(null);
+        Assert.Equal("zz_shops", (await Opened<TableTabVm>()).Table.Name);
+
+        // Opening one again shows the tab it already has.
+        var count = w.Main.Tabs.Count;
+        await Click(window, Text("zz_address"), times: 2);
+        Assert.Same(type, w.Main.SelectedTab);
+        Assert.Equal(count, w.Main.Tabs.Count);
+
+        // A dropped object says so and cannot be dropped again.
+        w.Main.SelectedTab = index;
+        w.Dialogs.Answer = d => { if (d is ConfirmVm c) c.Typed = c.RequiredText ?? ""; return true; };
+        await index.DropCommand.ExecuteAsync(null);
+        Assert.Equal("This index no longer exists.", index.Error);
+        Assert.False(index.DropCommand.CanExecute(null));
+        window.Hide();
+    }
+
+    [AvaloniaFact]
     public async Task Tree_opens_on_enter_and_expands_on_space()
     {
         var (w, window) = await OpenAsync();

@@ -188,6 +188,62 @@ public sealed partial class TableDialogVm : CqlDialogVm
     }
 }
 
+/// <summary>A column of the base table and its role in the new view.</summary>
+public sealed partial class ViewColumnDraft(ColumnInfo column, Action changed) : ObservableObject
+{
+    private static readonly ColumnRole[] KeyRoles = [ColumnRole.PartitionKey, ColumnRole.ClusteringAsc, ColumnRole.ClusteringDesc];
+
+    public ColumnInfo Column { get; } = column;
+    /// <summary>The whole key of the table must be part of the view's key.</summary>
+    public bool CanExclude => !Column.IsKey;
+    public IReadOnlyList<ColumnRole> Roles { get; } = column.IsKey ? KeyRoles : DdlBuilder.CanBeKey(column.Type) ? [ColumnRole.Regular, .. KeyRoles] : [ColumnRole.Regular];
+    [ObservableProperty] private bool _isIncluded = true;
+    [ObservableProperty] private ColumnRole _role = column.Kind switch
+    {
+        ColumnKind.PartitionKey => ColumnRole.PartitionKey,
+        ColumnKind.Clustering => column.Descending ? ColumnRole.ClusteringDesc : ColumnRole.ClusteringAsc,
+        _ => ColumnRole.Regular
+    };
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e) { base.OnPropertyChanged(e); changed(); }
+
+    public ColumnInfo ToColumn() => Column with
+    {
+        Kind = Role switch
+        {
+            ColumnRole.PartitionKey => ColumnKind.PartitionKey,
+            ColumnRole.ClusteringAsc or ColumnRole.ClusteringDesc => ColumnKind.Clustering,
+            _ => ColumnKind.Regular
+        },
+        Descending = Role == ColumnRole.ClusteringDesc
+    };
+}
+
+public sealed partial class ViewDialogVm : CqlDialogVm
+{
+    private readonly TableInfo _table;
+
+    public ViewDialogVm(ConnectionVm connection, TableInfo table) : base(connection, $"New materialized view of {table.Name}", "Create")
+    {
+        _table = table;
+        // Views cannot contain static columns.
+        foreach (var column in table.Columns.Where(c => c.Kind != ColumnKind.Static)) Columns.Add(new(column, Refresh));
+        Refresh();
+    }
+
+    public override double Width => 720;
+    public ObservableCollection<ViewColumnDraft> Columns { get; } = [];
+    [ObservableProperty] private string _name = "";
+
+    [RelayCommand] private void MoveUp(ViewColumnDraft column)
+    {
+        var i = Columns.IndexOf(column);
+        if (i > 0) { Columns.Move(i, i - 1); Refresh(); }
+    }
+
+    protected override string BuildPreview() =>
+        DdlBuilder.CreateView(_table, Name.Trim(), Columns.Where(c => c.IsIncluded).Select(c => c.ToColumn()).ToArray());
+}
+
 public sealed partial class TypeDialogVm : CqlDialogVm
 {
     private readonly KeyspaceInfo _keyspace;

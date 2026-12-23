@@ -138,6 +138,34 @@
       </StackPanel>
     </DataTemplate>
 
+    <DataTemplate DataType="vm:ViewDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="View name" />
+        <TextBox Text="{Binding Name}" />
+        <TextBlock Classes="label" Text="Columns (key columns apply in the order listed)" />
+        <ScrollViewer MaxHeight="260">
+          <ItemsControl ItemsSource="{Binding Columns}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ViewColumnDraft">
+                <Grid ColumnDefinitions="*,6,190,6,150,6,Auto" Margin="0,2,12,2">
+                  <CheckBox IsChecked="{Binding IsIncluded}" IsEnabled="{Binding CanExclude}">
+                    <TextBlock Text="{Binding Column.Name}" TextTrimming="CharacterEllipsis" />
+                  </CheckBox>
+                  <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Column.Type}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <ComboBox Grid.Column="4" ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" IsEnabled="{Binding IsIncluded}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ColumnRole"><TextBlock Text="{Binding Converter={x:Static vm:Labels.DraftRole}}" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="6" Classes="flat" Content="↑" ToolTip.Tip="Move up"
+                          Command="{Binding $parent[ItemsControl].((vm:ViewDialogVm)DataContext).MoveUpCommand}" CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="The view's key holds the table's whole primary key and at most one other column. Rows where that column is null are left out of the view." />
+      </StackPanel>
+    </DataTemplate>
+
     <DataTemplate DataType="vm:TypeDialogVm">
       <StackPanel Classes="form">
         <TextBlock Classes="label" Text="Type name" />

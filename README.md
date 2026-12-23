@@ -13,12 +13,13 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 ## Features
 
 - **Explore:** keyspaces, tables, views, indexes, types and columns, with search. Right-click, or use **Actions**, for what each item offers.
+- **Types and indexes:** open one for its fields or target, its CQL, and links to the tables, views and types that use it.
 - **Data:** the query sits above its paged results; edit it and run it again, or let the filter bar write it. Results stay editable while they contain the whole primary key and only plain columns of the table. Edit cells in place, add, duplicate and delete rows, then review the exact CQL before it runs. New rows can generate their key values (UUIDs, numbers, dates).
 - **Query:** schema-aware completion, several statements per tab, consistency level, tracing, history, and opening and saving `.cql` files. Each tab has its own keyspace.
 - **Sessions:** **Save session…** at the bottom writes the open tabs, with their queries, filters and options, to a `.cqlsession` file; **Open session…** adds its tabs to the open ones and connects where needed. Open tabs are also kept in the background: **Reopen last session** brings back those of the previous run. Closing the window with changes that are not in a session file offers to save them. Table tabs load their rows again; query tabs wait for you to run them.
 - **Charts:** bar, line, scatter and histogram over the loaded rows, saved as PNG.
 - **Export:** CSV, JSON or CQL `INSERT` statements, for the loaded rows or everything that matches.
-- **Schema:** create, alter and drop. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
+- **Schema:** create, alter and drop. Right-click a table to add an index or a materialized view to it. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
 - **Layout:** drag a panel by its dotted grip (the **Explorer** title, the query or results of a query or table tab) to any side, or click the grip to choose one. Positions, sizes and the window size are kept between sessions; **Reset layout** at the bottom restores the defaults.
 
 | Keys (Cmd instead of Ctrl on macOS) | |
@@ -28,7 +29,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 | Ctrl+Space | Suggestions |
 | Ctrl+N / Ctrl+W | New query / close tab (or middle-click it) |
 | Ctrl+Shift+S / Ctrl+Shift+O | Save / open a session |
-| Enter / Space in the Explorer | Open the table or view / expand or collapse the item |
+| Enter / Space in the Explorer | Open the table, view, index or type / expand or collapse the item |
 | F2, Enter, Esc | Edit a cell, accept, undo |
 | Double-click a column edge | Fit the column to its longest loaded value |
 

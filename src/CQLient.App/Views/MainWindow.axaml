@@ -5,6 +5,7 @@
   <Window.DataTemplates>
     <DataTemplate DataType="vm:TableTabVm"><v:TableTabView /></DataTemplate>
     <DataTemplate DataType="vm:QueryTabVm"><v:QueryTabView /></DataTemplate>
+    <DataTemplate DataType="vm:ObjectTabVm"><v:ObjectTabView /></DataTemplate>
   </Window.DataTemplates>
   <DockPanel>
     <Border DockPanel.Dock="Bottom" Classes="bar" BorderThickness="0,1,0,0" Padding="10,4">
@@ -79,7 +80,7 @@
         </TabControl>
         <StackPanel IsVisible="{Binding HasNoTabs}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
           <TextBlock Classes="heading" Text="Nothing open" HorizontalAlignment="Center" />
-          <TextBlock Classes="muted" Text="Double-click a connection to connect, or a table to open it." />
+          <TextBlock Classes="muted" Text="Double-click a connection to connect, or a table, view, index or type to open it." />
           <Button Content="Reopen last session" Command="{Binding ReopenLastSessionCommand}" IsVisible="{Binding CanReopenLastSession}" HorizontalAlignment="Center" Margin="0,8,0,0" ToolTip.Tip="Open the tabs that were open when CQLient last closed" />
         </StackPanel>
       </Panel>

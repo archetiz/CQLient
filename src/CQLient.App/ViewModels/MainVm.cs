@@ -303,6 +303,24 @@ public sealed partial class MainVm : ObservableObject
         await tab.RefreshAsync();
     }
 
+    public Task OpenTypeAsync(ConnectionVm connection, string keyspace, string name) =>
+        OpenObjectAsync(connection, keyspace, name, () => new TypeTabVm(this, connection, keyspace, name));
+
+    public Task OpenIndexAsync(ConnectionVm connection, string keyspace, string name) =>
+        OpenObjectAsync(connection, keyspace, name, () => new IndexTabVm(this, connection, keyspace, name));
+
+    private async Task OpenObjectAsync<T>(ConnectionVm connection, string keyspace, string name, Func<T> create) where T : ObjectTabVm
+    {
+        if (Tabs.OfType<T>().FirstOrDefault(t => t.Connection == connection && t.Keyspace == keyspace && t.Name == name) is { } open)
+        {
+            SelectedTab = open;
+            return;
+        }
+        var tab = create();
+        Open(tab);
+        await tab.LoadAsync();
+    }
+
     // ---- sessions ----
 
     private string _sessionName = "session";
@@ -318,8 +336,11 @@ public sealed partial class MainVm : ObservableObject
     public bool CanReopenBesideTabs => CanReopenLastSession && !HasNoTabs;
     private bool CanSaveSession => Tabs.Count > 0;
 
-    private SavedSession CaptureSession() =>
-        new(SavedSession.CurrentVersion, SelectedTab is { } selected ? Tabs.IndexOf(selected) : 0, Tabs.Select(t => t.Capture()).ToArray());
+    private SavedSession CaptureSession()
+    {
+        var tabs = Tabs.Select(t => t.Capture()).ToArray();
+        return new(SavedSession.VersionFor(tabs), SelectedTab is { } selected ? Tabs.IndexOf(selected) : 0, tabs);
+    }
 
     /// <summary>Whether the open tabs differ from the session file last saved or opened.</summary>
     public bool HasSessionChanges => Tabs.Count > 0 && CaptureSession().Content() != _savedContent;
@@ -364,7 +385,8 @@ public sealed partial class MainVm : ObservableObject
     {
         if (Tabs.Count == 0) return false;
         var open = CaptureSession();
-        var session = (open with { Tabs = [.. open.Tabs, .. _notReopened], IsUnsaved = open.Content() != _savedContent }).WithoutPasswords();
+        SavedTab[] tabs = [.. open.Tabs, .. _notReopened];
+        var session = (open with { Version = SavedSession.VersionFor(tabs), Tabs = tabs, IsUnsaved = open.Content() != _savedContent }).WithoutPasswords();
         var json = session.ToJson();
         if (json == _autoSaved) return true;
         try
@@ -433,7 +455,12 @@ public sealed partial class MainVm : ObservableObject
         TabVm? selected = null;
         foreach (var saved in session.Tabs)
         {
-            var name = saved is SavedTableTab s ? $"{s.Keyspace}.{s.Table}" : ((SavedQueryTab)saved).Title;
+            var name = saved switch
+            {
+                SavedTableTab s => $"{s.Keyspace}.{s.Table}",
+                SavedObjectTab o => $"{o.Keyspace}.{o.Name}",
+                _ => ((SavedQueryTab)saved).Title
+            };
             if (connections[saved.Connection] is not { IsConnected: true } connection)
             {
                 offline.Add(saved);
@@ -449,6 +476,16 @@ public sealed partial class MainVm : ObservableObject
                     continue;
                 }
                 tab = new TableTabVm(this, connection, info, table);
+            }
+            else if (saved is SavedObjectTab item)
+            {
+                var isType = item is SavedTypeTab;
+                if (isType ? connection.Schema.Type(item.Keyspace, item.Name) is null : connection.Schema.Index(item.Keyspace, item.Name) is null)
+                {
+                    problems.Add($"{name}: this {(isType ? "type" : "index")} no longer exists on {connection.Profile.Name}");
+                    continue;
+                }
+                tab = isType ? new TypeTabVm(this, connection, item.Keyspace, item.Name) : new IndexTabVm(this, connection, item.Keyspace, item.Name);
             }
             else
             {
@@ -466,7 +503,7 @@ public sealed partial class MainVm : ObservableObject
         added(offline, alone && tabs.Count > 0);
         TabsChanged();
         if (tabs.Count > 0 || problems.Count == 0) Status = done;
-        await Task.WhenAll(tabs.OfType<TableTabVm>().Select(t => t.RefreshAsync()));
+        await Task.WhenAll(tabs.OfType<TableTabVm>().Select(t => t.RefreshAsync()).Concat(tabs.OfType<ObjectTabVm>().Select(t => t.LoadAsync())));
         if (problems.Count > 0)
             await Dialogs.ShowAsync(new ConfirmVm(tabs.Count > 0 ? "Some tabs could not be opened" : "Could not open the session",
                 string.Join("\n", problems) + "\n\n" + hint, "Close") { IsMessage = true });
@@ -503,6 +540,12 @@ public sealed partial class MainVm : ObservableObject
         await RunDdlAsync(connection, cql, $"Dropped {what}");
     }
 
+    public Task DropIndexAsync(ConnectionVm connection, string keyspace, string name) =>
+        DropAsync(connection, $"index {name}", name, DdlBuilder.Drop("INDEX", keyspace, name), "Queries that rely on this index will stop working.");
+
+    public Task DropTypeAsync(ConnectionVm connection, string keyspace, string name) =>
+        DropAsync(connection, $"type {name}", name, DdlBuilder.Drop("TYPE", keyspace, name), "The server refuses while any table uses this type.");
+
     private async Task RunDdlAsync(ConnectionVm connection, string cql, string done)
     {
         try { await connection.ExecuteDdlAsync(cql); Status = done; }
@@ -516,12 +559,14 @@ public sealed partial class MainVm : ObservableObject
     }
 
     /// <summary>Whether <see cref="ActivateAsync"/> does anything for this node.</summary>
-    public static bool CanActivate(NodeVm node) => node.Kind is NodeKind.Table or NodeKind.View || node is { Kind: NodeKind.Connection, Connection.IsConnected: false };
+    public static bool CanActivate(NodeVm node) => node.Kind is NodeKind.Table or NodeKind.View or NodeKind.Index or NodeKind.Type || node is { Kind: NodeKind.Connection, Connection.IsConnected: false };
 
     public Task ActivateAsync(NodeVm node) => node.Kind switch
     {
         NodeKind.Connection when !node.Connection.IsConnected => ConnectAsync(node.Connection),
         NodeKind.Table or NodeKind.View => OpenTableAsync(node.Connection, node.Table!),
+        NodeKind.Index => OpenIndexAsync(node.Connection, node.Keyspace!.Name, node.Title),
+        NodeKind.Type => OpenTypeAsync(node.Connection, node.Keyspace!.Name, node.Title),
         _ => Task.CompletedTask
     };
 
@@ -563,19 +608,20 @@ public sealed partial class MainVm : ObservableObject
                 actions.Add(new("Query this " + noun, () => Sync(() => OpenQuery(connection, ks!.Name, $"SELECT * FROM {table.QualifiedName};"))));
                 actions.Add(new("Show CQL definition", () => DescribeAsync(node, kind, table.Name)));
                 actions.Add(new("New index…", () => Show(() => new IndexDialogVm(connection, table)), IsEnabled: writable && !table.IsView));
+                actions.Add(new("New materialized view…", () => Show(() => new ViewDialogVm(connection, table)), IsEnabled: writable && table is { IsView: false, IsCounter: false }));
                 actions.Add(new("Delete all rows…", () => TruncateAsync(connection, table), true, writable && !table.IsView));
                 actions.Add(new($"Drop {noun}…", () => DropAsync(connection, $"{noun} {table.Name}", table.Name, DdlBuilder.Drop(kind, table.Keyspace, table.Name),
                     table.IsView ? "The base table is not affected." : "The table and all of its data will be deleted."), true, writable));
                 break;
             case NodeKind.Index:
+                actions.Add(new("Open", () => ActivateAsync(node)));
                 actions.Add(new("Show CQL definition", () => DescribeAsync(node, "INDEX", node.Title)));
-                actions.Add(new("Drop index…", () => DropAsync(connection, $"index {node.Title}", node.Title, DdlBuilder.Drop("INDEX", ks!.Name, node.Title),
-                    "Queries that rely on this index will stop working."), true, writable));
+                actions.Add(new("Drop index…", () => DropIndexAsync(connection, ks!.Name, node.Title), true, writable));
                 break;
             case NodeKind.Type:
+                actions.Add(new("Open", () => ActivateAsync(node)));
                 actions.Add(new("Show CQL definition", () => DescribeAsync(node, "TYPE", node.Title)));
-                actions.Add(new("Drop type…", () => DropAsync(connection, $"type {node.Title}", node.Title, DdlBuilder.Drop("TYPE", ks!.Name, node.Title),
-                    "The server refuses while any table uses this type."), true, writable));
+                actions.Add(new("Drop type…", () => DropTypeAsync(connection, ks!.Name, node.Title), true, writable));
                 break;
         }
         if (node.Kind is not (NodeKind.Connection or NodeKind.Folder)) actions.Add(new("Copy name", () => Dialogs.CopyAsync(node.Title)));

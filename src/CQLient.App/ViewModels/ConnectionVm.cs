@@ -125,7 +125,7 @@ public sealed partial class NodeVm(NodeKind kind, string title, ConnectionVm con
             NodeVm[] folders =
             [
                 Folder("Tables", ks.Tables.Select(TableNode)),
-                Folder("Views", ks.Views.Select(TableNode)),
+                Folder("Materialized views", ks.Views.Select(TableNode)),
                 Folder("Indexes", ks.Indexes.Select(i => new NodeVm(NodeKind.Index, i.Name, connection) { Keyspace = ks, Detail = $"{i.Table} ({i.Target})" })),
                 Folder("Types", ks.Types.Select(t => new NodeVm(NodeKind.Type, t.Name, connection)
                     { Keyspace = ks, Detail = string.Join(", ", t.Fields.Select(f => f.Name)) }))

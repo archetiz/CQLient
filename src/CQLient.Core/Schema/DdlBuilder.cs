@@ -38,7 +38,7 @@ public static class DdlBuilder
         if (table.IsCounter && table.Columns.Any(c => !c.IsKey && c.Type.Name != "counter"))
             throw new FormatException("A counter table can only have counter columns besides its key.");
         foreach (var c in table.KeyColumns)
-            if (c.Type.Name is "counter" or "duration" || (c.Type.IsStructured && !c.Type.IsFrozen && c.Type.Name is not ("tuple" or "vector")))
+            if (!CanBeKey(c.Type))
                 throw new FormatException($"Key column '{c.Name}' cannot be {c.Type}. Collections and user types in a key must be frozen<…>.");
 
         var text = new StringBuilder("CREATE TABLE ").Append(ifNotExists ? "IF NOT EXISTS " : "").Append(table.QualifiedName).Append(" (\n");
@@ -47,13 +47,38 @@ public static class DdlBuilder
         text.Append("    PRIMARY KEY (").Append(KeyClause(table)).Append(")\n)");
 
         var with = new List<string>();
-        if (table.ClusteringKey.Any(c => c.Descending))
-            with.Add("CLUSTERING ORDER BY (" + string.Join(", ", table.ClusteringKey.Select(c => $"{CqlName.Quote(c.Name)} {(c.Descending ? "DESC" : "ASC")}")) + ")");
+        if (OrderClause(table) is { } order) with.Add(order);
         if (table.Comment.Length > 0) with.Add("comment = " + CqlName.QuoteText(table.Comment));
         if (table.DefaultTtl > 0) with.Add("default_time_to_live = " + table.DefaultTtl);
         if (with.Count > 0) text.Append(" WITH ").Append(string.Join("\n    AND ", with));
         return text.Append(';').ToString();
     }
+
+    public static bool CanBeKey(CqlType type) =>
+        type.Name is not ("counter" or "duration") && (!type.IsStructured || type.IsFrozen || type.Name is "tuple" or "vector");
+
+    /// <param name="columns">The view's columns with their role in the view; key columns apply in the order listed.</param>
+    public static string CreateView(TableInfo table, string name, IReadOnlyList<ColumnInfo> columns)
+    {
+        RequireObjectName(name, "view");
+        if (table.IsCounter) throw new FormatException("Counter tables cannot have materialized views.");
+        var view = new TableInfo(table.Keyspace, name, columns) { BaseTable = table.Name };
+        if (!view.PartitionKey.Any()) throw new FormatException("Choose at least one partition key column.");
+        if (table.KeyColumns.FirstOrDefault(k => view.Column(k.Name) is not { IsKey: true }) is { } missing)
+            throw new FormatException($"'{missing.Name}' is in the table's primary key, so it must be in the view's key too.");
+        var added = view.KeyColumns.Where(c => table.Column(c.Name) is not { IsKey: true }).ToArray();
+        if (added.Length > 1)
+            throw new FormatException($"Only one column outside the table's primary key can be in the view's key, not {string.Join(" and ", added.Select(c => $"'{c.Name}'"))}.");
+        if (columns.FirstOrDefault(c => table.Column(c.Name)?.Kind == ColumnKind.Static) is { } fixedColumn)
+            throw new FormatException($"Static column '{fixedColumn.Name}' cannot be in a view.");
+        if (view.KeyColumns.FirstOrDefault(c => !CanBeKey(c.Type)) is { } bad)
+            throw new FormatException($"Key column '{bad.Name}' cannot be {bad.Type}.");
+        return Describe(view with { WhereClause = string.Join(" AND ", view.KeyColumns.Select(c => $"{CqlName.Quote(c.Name)} IS NOT NULL")) });
+    }
+
+    /// <returns>Null when every clustering column has the default order.</returns>
+    private static string? OrderClause(TableInfo table) => !table.ClusteringKey.Any(c => c.Descending) ? null
+        : "CLUSTERING ORDER BY (" + string.Join(", ", table.ClusteringKey.Select(c => $"{CqlName.Quote(c.Name)} {(c.Descending ? "DESC" : "ASC")}")) + ")";
 
     private static string KeyClause(TableInfo table)
     {
@@ -104,7 +129,7 @@ public static class DdlBuilder
     /// <summary>Best-effort DDL for servers without DESCRIBE support.</summary>
     public static string Describe(TableInfo t) => !t.IsView ? CreateTable(t)
         : $"CREATE MATERIALIZED VIEW {t.QualifiedName} AS\n    SELECT {string.Join(", ", t.Columns.Select(c => CqlName.Quote(c.Name)))}\n"
-          + $"    FROM {CqlName.Quote(t.Keyspace, t.BaseTable!)}\n    WHERE {t.WhereClause}\n    PRIMARY KEY ({KeyClause(t)});";
+          + $"    FROM {CqlName.Quote(t.Keyspace, t.BaseTable!)}\n    WHERE {t.WhereClause}\n    PRIMARY KEY ({KeyClause(t)}){(OrderClause(t) is { } order ? "\n    WITH " + order : "")};";
 
     // Unlike columns, keyspaces and tables become directory names, so the server restricts them even when quoted.
     private static void RequireObjectName(string name, string what)

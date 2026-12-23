@@ -54,4 +54,6 @@ public sealed record SchemaSnapshot(IReadOnlyList<KeyspaceInfo> Keyspaces)
     public KeyspaceInfo? Keyspace(string? name) => Keyspaces.FirstOrDefault(k => k.Name == name);
     public TableInfo? Table(string? keyspace, string table) =>
         Keyspace(keyspace) is { } ks ? ks.Tables.Concat(ks.Views).FirstOrDefault(t => t.Name == table) : null;
+    public TypeInfo? Type(string keyspace, string name) => Keyspace(keyspace)?.Types.FirstOrDefault(t => t.Name == name);
+    public IndexInfo? Index(string keyspace, string name) => Keyspace(keyspace)?.Indexes.FirstOrDefault(i => i.Name == name);
 }

@@ -172,6 +172,39 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task Views_can_be_created_from_a_table()
+    {
+        await using var w = await Workspace.LiveAsync();
+        NodeAction New(TableInfo t) => w.Main.ActionsFor(new NodeVm(t.IsView ? NodeKind.View : NodeKind.Table, t.Name, w.Connection) { Keyspace = w.Connection.Schema.Keyspace(t.Keyspace), Table = t })
+            .Single(a => a.Label == "New materialized view…");
+        w.Dialogs.Answer = d =>
+        {
+            var view = Assert.IsType<ViewDialogVm>(d);
+            ViewColumnDraft Column(string name) => view.Columns.Single(c => c.Column.Name == name);
+            Assert.Contains("view name", view.Hint);
+            Assert.False(Column("station").CanExclude);
+            Assert.Equal([ColumnRole.Regular], Column("tags").Roles);
+            view.Name = "by_humidity";
+            Column("station").Role = ColumnRole.ClusteringAsc;
+            Assert.Contains("partition key", view.Hint);
+            Column("humidity").Role = ColumnRole.PartitionKey;
+            Column("note").IsIncluded = false;
+            view.MoveUpCommand.Execute(Column("at")); // sorted by time before station
+            return true;
+        };
+        await New(w.Table("readings")).Run();
+        Assert.Null(w.Dialogs.Shown.Single().Error);
+        var made = w.Table("by_humidity");
+        Assert.Equal("readings", made.BaseTable);
+        Assert.Equal([("humidity", false), ("at", true), ("station", false)], made.KeyColumns.Select(c => (c.Name, c.Descending)));
+        Assert.Null(made.Column("note"));
+        Assert.NotNull(made.Column("tags"));
+
+        Assert.False(New(made).IsEnabled);
+        Assert.False(New(w.Connection.Schema.Table("system", "local")!).IsEnabled);
+    }
+
+    [AvaloniaFact]
     public async Task System_tables_are_read_only_and_tree_filter_finds_tables()
     {
         await using var w = await Workspace.LiveAsync();

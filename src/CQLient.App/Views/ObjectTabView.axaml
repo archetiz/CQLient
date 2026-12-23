@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CQLient.App.ViewModels" xmlns:v="using:CQLient.App.Views"
+             x:Class="CQLient.App.Views.ObjectTabView" x:DataType="vm:ObjectTabVm">
+  <DockPanel>
+    <Border Classes="errorBar" DockPanel.Dock="Top" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
+    </Border>
+    <Border Classes="bar" DockPanel.Dock="Top">
+      <WrapPanel ItemSpacing="6">
+        <Button Content="Copy CQL" Command="{Binding CopyDdlCommand}" />
+        <Button Classes="danger" Content="Drop…" Command="{Binding DropCommand}" />
+      </WrapPanel>
+    </Border>
+    <ScrollViewer Background="{DynamicResource Surface}">
+      <StackPanel Margin="16,12" Spacing="8" MaxWidth="860" HorizontalAlignment="Left">
+        <TextBlock Classes="heading" Text="{Binding DetailsHeading}" />
+        <ItemsControl ItemsSource="{Binding Details}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ObjectDetail">
+              <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,4">
+                <Grid ColumnDefinitions="220,480">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="heading" Text="{Binding LinksHeading}" Margin="0,16,0,0" />
+        <TextBlock Classes="muted" Text="{Binding NoLinks}" IsVisible="{Binding !Links.Count}" />
+        <ItemsControl ItemsSource="{Binding Links}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ObjectLink">
+              <Button Classes="flat" Command="{Binding Open}" ToolTip.Tip="Open" Padding="4">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <PathIcon Data="{Binding Icon, Converter={x:Static v:IconConverter.Instance}}" Width="13" Height="13" Foreground="{DynamicResource Accent}" />
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" Text="{Binding Detail}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="heading" Text="CQL" Margin="0,16,0,0" />
+        <SelectableTextBlock Text="{Binding Ddl}" FontFamily="{StaticResource Mono}" TextWrapping="Wrap" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

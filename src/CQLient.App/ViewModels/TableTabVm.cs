@@ -69,7 +69,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     public override string? UnsavedWork => PendingCount > 0 ? $"{Title}: {PendingCount} unapplied row change{(PendingCount == 1 ? "" : "s")}" : null;
     public override void OnClosed() { _counting?.Cancel(); StopSearching(); Connection.Changed -= OnSchemaChanged; }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAlter))] private TableInfo _table;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAlter), nameof(CanCreateView))] private TableInfo _table;
     [ObservableProperty] private IReadOnlyList<GridColumn> _columns;
     public ObservableCollection<RowVm> Rows { get; } = [];
     public ObservableCollection<FilterVm> Filters { get; } = [];
@@ -105,6 +105,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     [ObservableProperty] private int _rowOffset;
     [ObservableProperty] private string _editNote = "";
     public bool CanAlter => !Table.IsReadOnly;
+    public bool CanCreateView => CanAlter && !Table.IsCounter;
 
     private async void OnSchemaChanged()
     {
@@ -473,6 +474,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     [RelayCommand] private Task AddColumnAsync() => Dialogs.ShowAsync(new AddColumnVm(Connection, Table));
     [RelayCommand] private Task EditOptionsAsync() => Dialogs.ShowAsync(new TableOptionsVm(Connection, Table));
     [RelayCommand] private Task CreateIndexAsync() => Dialogs.ShowAsync(new IndexDialogVm(Connection, Table));
+    [RelayCommand] private Task CreateViewAsync() => Dialogs.ShowAsync(new ViewDialogVm(Connection, Table));
 
     [RelayCommand]
     private async Task RenameColumnAsync(ColumnInfo column)
@@ -489,6 +491,5 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     }
 
     [RelayCommand]
-    private Task DropIndexAsync(IndexInfo index) => Main.DropAsync(Connection, $"index {index.Name}", index.Name, DdlBuilder.Drop("INDEX", index.Keyspace, index.Name),
-        "Queries that rely on this index will stop working.");
+    private Task DropIndexAsync(IndexInfo index) => Main.DropIndexAsync(Connection, index.Keyspace, index.Name);
 }
