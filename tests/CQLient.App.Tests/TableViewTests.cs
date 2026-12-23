@@ -7,6 +7,8 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using CQLient.App.ViewModels;
 using CQLient.App.Views;
+using CQLient.Core.Cql;
+using CQLient.Core.Schema;
 using static CQLient.App.Tests.InteractionTests;
 
 namespace CQLient.App.Tests;
@@ -176,6 +178,46 @@ public class TableViewTests
         await Settle();
         Assert.Equal("101", Numbers()[0]);
         await RenderTests.Capture(window, "12-numbers");
+        window.Hide();
+    }
+
+    private sealed class GridHost : IGridHost
+    {
+        public IReadOnlyList<RowVm> SelectedRows { get; set; } = [];
+        public CellVm? CurrentCell { get; set; }
+        public IDialogs Dialogs { get; } = new ScriptedDialogs();
+    }
+
+    [AvaloniaFact]
+    public async Task Right_click_beside_the_last_column_offers_row_actions_only()
+    {
+        GridColumn[] columns = [new("id", CqlType.Parse("int"), ColumnKind.PartitionKey), new("name", CqlType.Parse("text"), ColumnKind.Regular)];
+        RowVm[] rows = [new(columns, [1, "Ada"]), new(columns, [2, "Grace"])];
+        var host = new GridHost();
+        var window = new Window { Width = 1000, Height = 400, Content = new ResultGrid { DataContext = host, Columns = columns, Rows = rows } };
+        var labels = new List<string>();
+        using var _ = Control.LoadedEvent.AddClassHandler<MenuItem>((item, _) => labels.Add((string)item.Header!));
+        window.Show();
+        await Settle();
+        var second = window.GetVisualDescendants().OfType<DataGridRow>().Single(r => r.DataContext == rows[1]);
+        async Task RightClick(double x)
+        {
+            labels.Clear();
+            var at = second.TranslatePoint(new Point(x, second.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Right);
+            window.MouseUp(at, MouseButton.Right);
+            await Settle();
+        }
+
+        await RightClick(second.Bounds.Width - 20);
+        Assert.Equal(rows[1], Assert.Single(host.SelectedRows));
+        Assert.Equal(["Copy selected rows"], labels);
+        await Press(window, PhysicalKey.Escape);
+
+        await RightClick(80);
+        Assert.Equal(rows[1].Cells[0], host.CurrentCell);
+        Assert.Equal(["View value", "Copy value", "Copy selected rows"], labels);
         window.Hide();
     }
 }

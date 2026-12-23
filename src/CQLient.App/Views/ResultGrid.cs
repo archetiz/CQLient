@@ -30,6 +30,8 @@ public sealed class ResultGrid : UserControl
         RowHeight = 26, ClipboardCopyMode = DataGridClipboardCopyMode.None
     };
     private (string Text, bool IsNull) _beforeEdit;
+    /// <summary>Whether the last right click was on a value, rather than beside the row's last one.</summary>
+    private bool _menuOnValue;
 
     public IReadOnlyList<GridColumn>? Columns { get => GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
     public IEnumerable? Rows { get => GetValue(RowsProperty); set => SetValue(RowsProperty, value); }
@@ -54,7 +56,9 @@ public sealed class ResultGrid : UserControl
         {
             if (!e.PointerPressedEventArgs.GetCurrentPoint(this).Properties.IsRightButtonPressed) return;
             if (!_grid.SelectedItems.Contains(e.Row.DataContext)) _grid.SelectedItem = e.Row.DataContext;
-            _grid.CurrentColumn = e.Column;
+            // The empty space after the last column is a cell that belongs to no column.
+            _menuOnValue = e.Column is not null;
+            if (_menuOnValue) _grid.CurrentColumn = e.Column;
         };
         _grid.BeginningEdit += (_, e) =>
         {
@@ -111,13 +115,16 @@ public sealed class ResultGrid : UserControl
             menu.Items.Add(item);
         }
         if (Host is not { } host) return menu;
-        Add("View value", host.ViewValueAsync);
-        Add("Copy value", host.CopyCellAsync);
+        if (_menuOnValue)
+        {
+            Add("View value", host.ViewValueAsync);
+            Add("Copy value", host.CopyCellAsync);
+        }
         Add("Copy selected rows", host.CopyRowsAsync);
         if (!IsEditable || host is not TableTabVm table) return menu;
         Task Run(System.Windows.Input.ICommand command) { command.Execute(null); return Task.CompletedTask; }
         menu.Items.Add(new Separator());
-        Add("Set value to null", () => Run(table.SetNullCommand));
+        if (_menuOnValue) Add("Set value to null", () => Run(table.SetNullCommand));
         Add("Duplicate rows", () => Run(table.DuplicateRowsCommand));
         Add("Undo changes to rows", () => Run(table.RevertRowsCommand));
         Add("Delete rows", () => Run(table.DeleteRowsCommand), danger: true);
