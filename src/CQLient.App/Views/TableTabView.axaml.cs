@@ -12,6 +12,7 @@ public partial class TableTabView : UserControl
         InitializeComponent();
         OnEnter(LimitBox, vm => vm.RunCommand.Execute(null));
         OnEnter(PageSizeBox, vm => vm.RefreshCommand.Execute(null));
+        OnEnter(TtlBox, vm => vm.ReviewCommand.Execute(null));
         Sections.SelectionChanged += async (_, e) =>
         {
             if (e.Source == Sections && Sections.SelectedItem == DdlSection && DataContext is TableTabVm vm) await vm.LoadDdlAsync();

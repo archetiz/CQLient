@@ -25,6 +25,11 @@
                 <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasPending}">
                   <Button Classes="accent" Command="{Binding ReviewCommand}" Content="{Binding PendingCount, StringFormat='Review changes ({0})…'}" />
                   <Button Content="Discard" Command="{Binding DiscardCommand}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding CanExpire}">
+                    <TextBlock Classes="label" Text="TTL (seconds)" />
+                    <NumericUpDown Name="TtlBox" Value="{Binding Ttl}" Minimum="0" Maximum="{x:Static vm:TableTabVm.MaxTtl}" FormatString="0" ShowButtonSpinner="False" MinWidth="90" PlaceholderText="default"
+                                   ToolTip.Tip="How long these inserts and updates last before they expire; empty for the table's default, 0 for ever. An update's TTL covers only the values it changes. Deletes are not affected. Cleared once the changes are applied or discarded." />
+                  </StackPanel>
                   <CheckBox Content="Check that rows exist (IF EXISTS)" IsChecked="{Binding UseConditions}" ToolTip.Tip="Adds IF NOT EXISTS to inserts and IF EXISTS to updates and deletes. Slower, but never creates or overwrites a row by accident." />
                 </StackPanel>
               </WrapPanel>

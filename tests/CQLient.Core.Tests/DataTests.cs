@@ -43,10 +43,19 @@ public class DataTests
         MutationBuilder.Insert(Table, new Dictionary<string, string?>(Key) { ["v"] = null }, ifNotExists: true));
 
     [Fact]
+    public void Ttl_is_written_where_the_server_expects_it()
+    {
+        Assert.EndsWith("VALUES (1, 2, 3) IF NOT EXISTS USING TTL 60;", MutationBuilder.Insert(Table, Key, ifNotExists: true, ttl: 60));
+        Assert.EndsWith("VALUES (1, 2, 3) USING TTL 0;", MutationBuilder.Insert(Table, Key, ttl: 0));
+        var updates = MutationBuilder.Update(Table, Key, new Dictionary<string, string?> { ["v"] = "'y'", ["st"] = "'x'" }, ifExists: true, ttl: 60);
+        Assert.Equal(["UPDATE ks.\"Events\" USING TTL 60 SET st = 'x' WHERE pk = 1 IF EXISTS;", "UPDATE ks.\"Events\" USING TTL 60 SET v = 'y' WHERE pk = 1 AND c1 = 2 AND c2 = 3 IF EXISTS;"], updates);
+    }
+
+    [Fact]
     public void Counters_are_written_as_increments()
     {
         var table = new TableInfo("ks", "hits", [Col("id", "int", ColumnKind.PartitionKey), Col("n", "counter", ColumnKind.Regular)]);
-        Assert.Equal("UPDATE ks.hits SET n = n - 5 WHERE id = 1;", MutationBuilder.Insert(table, new Dictionary<string, string?> { ["id"] = "1", ["n"] = "-5" }));
+        Assert.Equal("UPDATE ks.hits SET n = n - 5 WHERE id = 1;", MutationBuilder.Insert(table, new Dictionary<string, string?> { ["id"] = "1", ["n"] = "-5" }, ttl: 60));
     }
 
     [Theory]

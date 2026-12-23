@@ -84,6 +84,50 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task A_ttl_applies_to_the_pending_changes_only()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.Server.Rows["people"] = [[1, null, "Ann"], [2, null, "Bob"]];
+        await w.Main.OpenTableAsync(w.Connection, w.Table("people"));
+        var tab = (TableTabVm)w.Main.SelectedTab!;
+        Assert.True(tab.CanExpire);
+        string Reviewed() => ((ReviewVm)w.Dialogs.Shown.Last()).Text;
+
+        tab.Rows[0].Cells[2].Text = "Anna";
+        tab.SelectedRows = [tab.Rows[1]];
+        tab.DeleteRowsCommand.Execute(null);
+        foreach (var bad in new[] { 0.5m, -1m, 630_720_001m })
+        {
+            tab.Ttl = bad;
+            await tab.ReviewAsync();
+            Assert.Contains("TTL must be", tab.Error);
+        }
+        Assert.Empty(w.Dialogs.Shown);
+
+        // Cancelling the review keeps the TTL; applying the changes clears it.
+        tab.Ttl = 60;
+        w.Dialogs.Answer = _ => false;
+        await tab.ReviewAsync();
+        Assert.Equal(60, tab.Ttl);
+        w.Dialogs.Answer = _ => true;
+        await tab.ReviewAsync();
+        Assert.Equal("UPDATE demo.people USING TTL 60 SET name = 'Anna' WHERE id = 1;\nDELETE FROM demo.people WHERE id = 2;", Reviewed());
+        Assert.Null(tab.Ttl);
+
+        tab.Rows[0].Cells[2].Text = "Eve";
+        tab.Ttl = 60;
+        tab.DiscardCommand.Execute(null);
+        Assert.Null(tab.Ttl);
+        tab.Rows[0].Cells[2].Text = "Eve";
+        await tab.ReviewAsync();
+        Assert.DoesNotContain("TTL", Reviewed());
+
+        TableInfo hits = new(w.Keyspace, "hits", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("n", CqlType.Of("counter"), ColumnKind.Regular)]);
+        await w.Main.OpenTableAsync(w.Connection, hits);
+        Assert.False(((TableTabVm)w.Main.SelectedTab!).CanExpire);
+    }
+
+    [AvaloniaFact]
     public async Task Paging_filters_and_export_work_together()
     {
         await using var w = await Workspace.ConnectedAsync();

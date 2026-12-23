@@ -87,6 +87,12 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     [ObservableProperty] private bool _useConditions;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPending)), NotifyCanExecuteChangedFor(nameof(ReviewCommand), nameof(DiscardCommand))] private int _pendingCount;
     public bool HasPending => PendingCount > 0;
+    /// <summary>Seconds until the pending inserts and updates expire; 0 for never, empty for the table's default.</summary>
+    [ObservableProperty] private decimal? _ttl;
+    public static decimal MaxTtl => MutationBuilder.MaxTtl;
+    public bool CanExpire => !Table.IsCounter;
+    // It belongs to these changes: left in place, it would quietly make later ones expire too.
+    partial void OnPendingCountChanged(int value) { if (value == 0) Ttl = null; }
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(NextCommand))] private bool _hasNext;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PreviousCommand))] private bool _hasPrevious;
 
@@ -434,8 +440,13 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     public async Task ReviewAsync()
     {
         Error = null;
+        if (Ttl is { } seconds && (seconds != decimal.Truncate(seconds) || seconds is < 0 or > MutationBuilder.MaxTtl))
+        {
+            Error = $"TTL must be a whole number of seconds, up to {MaxTtl:N0}.";
+            return;
+        }
         List<(RowVm Row, IReadOnlyList<string> Cql)> work;
-        try { work = Rows.Where(r => r.State != RowState.Unchanged).Select(r => (r, r.ToStatements(Table, UseConditions))).ToList(); }
+        try { work = Rows.Where(r => r.State != RowState.Unchanged).Select(r => (r, r.ToStatements(Table, UseConditions, (int?)Ttl))).ToList(); }
         catch (FormatException e) { Error = e.Message; return; }
 
         var done = 0;

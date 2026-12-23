@@ -101,6 +101,35 @@ public abstract class LiveTests(LiveServer live)
     }
 
     [Fact]
+    public async Task Written_values_expire_after_their_ttl()
+    {
+        await live.Run("CREATE TABLE expiring (pk int, ck int, s text static, v text, w text, PRIMARY KEY (pk, ck)) WITH default_time_to_live = 5000");
+        var table = await Table("expiring");
+        Dictionary<string, string?> Row(int ck) => new() { ["pk"] = "1", ["ck"] = ck.ToString(), ["v"] = "'v'", ["w"] = "'w'" };
+        async Task<object?[]> Ttls(int ck) => (await live.Run($"SELECT ttl(s), ttl(v), ttl(w) FROM expiring WHERE pk = 1 AND ck = {ck}")).Rows.Single();
+        await live.Run(MutationBuilder.Insert(table, Row(1), ttl: 1000));
+        Assert.True((await live.Run(MutationBuilder.Insert(table, Row(2), ifNotExists: true, ttl: 3000))).Applied);
+        await live.Run(MutationBuilder.Insert(table, Row(3), ttl: 0));
+        await live.Run(MutationBuilder.Insert(table, Row(4)));
+        Assert.InRange((int)(await Ttls(1))[1]!, 900, 1000);
+        Assert.InRange((int)(await Ttls(2))[1]!, 2900, 3000);
+        Assert.Null((await Ttls(3))[1]);
+        Assert.InRange((int)(await Ttls(4))[1]!, 4900, 5000);
+
+        // Only what an update changes gets its TTL.
+        var key = new Dictionary<string, string?> { ["pk"] = "1", ["ck"] = "3" };
+        foreach (var conditional in new[] { false, true })
+        {
+            foreach (var cql in MutationBuilder.Update(table, key, new Dictionary<string, string?> { ["s"] = "'s'", ["v"] = "'x'" }, conditional, 2000)) await live.Run(cql);
+            var ttls = await Ttls(3);
+            Assert.InRange((int)ttls[0]!, 1900, 2000);
+            Assert.InRange((int)ttls[1]!, 1900, 2000);
+            Assert.Null(ttls[2]);
+        }
+        await Assert.ThrowsAnyAsync<Exception>(() => live.Run(MutationBuilder.Insert(table, Row(5), ttl: MutationBuilder.MaxTtl + 1)));
+    }
+
+    [Fact]
     public async Task Paging_and_whole_table_export_cover_every_row()
     {
         await live.Run("CREATE TABLE many (id int PRIMARY KEY, \"Text\" text)");

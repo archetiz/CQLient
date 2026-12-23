@@ -6,7 +6,11 @@ namespace CQLient.Core.Data;
 /// <summary>Builds single-row writes. Values are ready-made CQL literals; a null entry means "set to null".</summary>
 public static class MutationBuilder
 {
-    public static string Insert(TableInfo table, IReadOnlyDictionary<string, string?> values, bool ifNotExists = false)
+    /// <summary>The longest TTL in CQL: 20 years. Depending on its settings, Cassandra also refuses one that ends after January 2038.</summary>
+    public const int MaxTtl = 630_720_000;
+
+    /// <param name="ttl">Seconds until the row expires; 0 for never, null for the table's default. Counters cannot expire.</param>
+    public static string Insert(TableInfo table, IReadOnlyDictionary<string, string?> values, bool ifNotExists = false, int? ttl = null)
     {
         if (table.IsCounter) return Update(table, Only(table, values, key: true), Only(table, values, key: false)).Single();
         foreach (var key in table.PartitionKey) Require(values, key);
@@ -19,15 +23,16 @@ public static class MutationBuilder
         // Nulls are left out: writing them would only create tombstones.
         var set = table.Columns.Where(c => values.GetValueOrDefault(c.Name) is not null).ToArray();
         return $"INSERT INTO {table.QualifiedName} ({string.Join(", ", set.Select(c => CqlName.Quote(c.Name)))}) "
-            + $"VALUES ({string.Join(", ", set.Select(c => values[c.Name]))}){(ifNotExists ? " IF NOT EXISTS" : "")};";
+            + $"VALUES ({string.Join(", ", set.Select(c => values[c.Name]))}){(ifNotExists ? " IF NOT EXISTS" : "")}{Using(ttl)};";
     }
 
     /// <summary>
     /// One statement, or two when static and regular columns both change: an unconditional static write addresses the
     /// partition, not the row. For counters, each value is the amount to add.
     /// </summary>
+    /// <param name="ttl">As for an insert, but only for the values changed here.</param>
     public static IReadOnlyList<string> Update(TableInfo table, IReadOnlyDictionary<string, string?> key,
-        IReadOnlyDictionary<string, string?> changes, bool ifExists = false)
+        IReadOnlyDictionary<string, string?> changes, bool ifExists = false, int? ttl = null)
     {
         var columns = changes.Keys.Select(n => table.Column(n) ?? throw new FormatException($"Unknown column '{n}'.")).ToArray();
         if (columns.FirstOrDefault(c => c.IsKey) is { } k) throw new FormatException($"'{k.Name}' is part of the primary key and cannot be changed.");
@@ -43,13 +48,15 @@ public static class MutationBuilder
                 return delta.StartsWith('-') ? $"{name} = {name} - {delta[1..]}" : $"{name} = {name} + {delta}";
             });
             var where = Where(group.Key ? table.PartitionKey : table.KeyColumns, key);
-            result.Add($"UPDATE {table.QualifiedName} SET {string.Join(", ", set)} WHERE {where}{(ifExists && !table.IsCounter ? " IF EXISTS" : "")};");
+            result.Add($"UPDATE {table.QualifiedName}{(table.IsCounter ? "" : Using(ttl))} SET {string.Join(", ", set)} WHERE {where}{(ifExists && !table.IsCounter ? " IF EXISTS" : "")};");
         }
         return result;
     }
 
     public static string Delete(TableInfo table, IReadOnlyDictionary<string, string?> key, bool ifExists = false) =>
         $"DELETE FROM {table.QualifiedName} WHERE {Where(table.KeyColumns, key)}{(ifExists && !table.IsCounter ? " IF EXISTS" : "")};";
+
+    private static string Using(int? ttl) => ttl is null ? "" : $" USING TTL {ttl}";
 
     private static string Where(IEnumerable<ColumnInfo> columns, IReadOnlyDictionary<string, string?> key) =>
         string.Join(" AND ", columns.Select(c => $"{CqlName.Quote(c.Name)} = {Require(key, c)}"));

@@ -96,7 +96,7 @@ public sealed class RowVm : ObservableObject
     }
 
     /// <exception cref="FormatException">A cell holds text its column cannot store.</exception>
-    public IReadOnlyList<string> ToStatements(TableInfo table, bool conditional)
+    public IReadOnlyList<string> ToStatements(TableInfo table, bool conditional, int? ttl = null)
     {
         Dictionary<string, string?> Literals(Func<CellVm, bool> which) => Cells.Where(which).ToDictionary(c => c.Column.Name, c =>
         {
@@ -105,9 +105,9 @@ public sealed class RowVm : ObservableObject
         });
         return State switch
         {
-            RowState.Added => [MutationBuilder.Insert(table, Literals(_ => true), conditional)],
+            RowState.Added => [MutationBuilder.Insert(table, Literals(_ => true), conditional, ttl)],
             RowState.Deleted => [MutationBuilder.Delete(table, Literals(c => c.Column.IsKey), conditional)],
-            RowState.Modified => MutationBuilder.Update(table, Literals(c => c.Column.IsKey), Literals(c => c.IsModified), conditional),
+            RowState.Modified => MutationBuilder.Update(table, Literals(c => c.Column.IsKey), Literals(c => c.IsModified), conditional, ttl),
             _ => []
         };
     }
