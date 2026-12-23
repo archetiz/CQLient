@@ -190,6 +190,7 @@ public class TableViewTests
 
     private sealed class GridHost : IGridHost
     {
+        public Shortcuts Shortcuts { get; } = new();
         public IReadOnlyList<RowVm> SelectedRows { get; set; } = [];
         public CellVm? CurrentCell { get; set; }
         public IDialogs Dialogs { get; } = new ScriptedDialogs();

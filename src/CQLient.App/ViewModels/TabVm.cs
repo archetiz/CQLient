@@ -12,6 +12,7 @@ public interface ICqlEditorHost
     /// <summary>Kept up to date by the editor.</summary>
     int Caret { get; set; }
     string Selection { get; set; }
+    Shortcuts Shortcuts { get; }
     ConnectionVm Connection { get; }
     string? Keyspace { get; }
     /// <summary>Asks the editor to move to a failed statement.</summary>
@@ -23,6 +24,7 @@ public abstract partial class TabVm(MainVm main, ConnectionVm connection) : Obse
     public MainVm Main { get; } = main;
     public ConnectionVm Connection { get; } = connection;
     public IDialogs Dialogs => Main.Dialogs;
+    public Shortcuts Shortcuts => Main.Shortcuts;
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string? _error;
     [ObservableProperty] private bool _isBusy;

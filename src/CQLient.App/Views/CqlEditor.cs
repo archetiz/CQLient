@@ -2,6 +2,7 @@ using System.Xml;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -45,12 +46,13 @@ public sealed class CqlEditor : UserControl
             // Typing past a word keeps what was typed; only Enter and Tab accept a suggestion.
             if (e.Text is { Length: > 0 } text && !CqlTokenizer.IsWordChar(text[0])) _completion?.Close();
         };
-        _editor.TextArea.KeyDown += (_, e) =>
+        // Before the editor's own keys, since the user can choose any.
+        _editor.TextArea.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Space || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            if (_vm?.Shortcuts.Matches(ShortcutCommand.Suggest, e) != true) return;
             e.Handled = true;
             Complete();
-        };
+        }, RoutingStrategies.Tunnel);
         ActualThemeVariantChanged += (_, _) => ApplyColours();
         AttachedToVisualTree += (_, _) => ApplyColours();
         // After the tab strip has finished selecting the tab, which takes the focus itself.

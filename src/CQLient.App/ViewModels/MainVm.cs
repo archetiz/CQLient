@@ -26,6 +26,7 @@ public sealed partial class MainVm : ObservableObject
     {
         (_storage, Dialogs, _protector) = (storage, dialogs, protector);
         Settings = storage.LoadSettings();
+        _shortcuts = new(Settings.Shortcuts);
         History = new(storage.LoadHistory());
         _lastSession = storage.LoadLastSession();
         foreach (var profile in storage.LoadProfiles()) Track(new ConnectionVm(profile));
@@ -45,6 +46,7 @@ public sealed partial class MainVm : ObservableObject
     [ObservableProperty] private TabVm? _selectedTab;
     [ObservableProperty] private string _filter = "";
     [ObservableProperty] private string _status = "Ready";
+    [ObservableProperty] private Shortcuts _shortcuts;
     public event Action<string>? ThemeChanged;
 
     /// <summary>The connection the toolbar acts on: the one selected in the tree, else the open tab's.</summary>
@@ -150,6 +152,13 @@ public sealed partial class MainVm : ObservableObject
     private Task ShowErrorAsync(string title, Exception e) => Dialogs.ShowAsync(new ConfirmVm(title, CqlErrors.Describe(e), "Close") { IsMessage = true });
 
     // ---- connections ----
+
+    [RelayCommand]
+    public Task EditShortcutsAsync() => Dialogs.ShowAsync(new ShortcutsVm(Shortcuts, saved =>
+    {
+        SaveSettings(Settings with { Shortcuts = saved });
+        Shortcuts = new(saved);
+    }));
 
     private void SaveProfiles() => _storage.SaveProfiles(_connections.Select(c => c.Profile));
 

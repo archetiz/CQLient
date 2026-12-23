@@ -15,6 +15,7 @@
           <Button Content="Reopen last session" Command="{Binding ReopenLastSessionCommand}" IsVisible="{Binding CanReopenBesideTabs}" ToolTip.Tip="Add the tabs that were open when CQLient last closed" />
           <Button Content="Open session…" Command="{Binding OpenSessionCommand}" ToolTip.Tip="Add the tabs of a saved session to the open ones" />
           <Button Content="Save session…" Command="{Binding SaveSessionCommand}" ToolTip.Tip="Save the open tabs and their queries to a file" />
+          <Button Content="Shortcuts…" Command="{Binding EditShortcutsCommand}" ToolTip.Tip="See and change the keyboard shortcuts" />
           <Button Content="Reset layout" Command="{Binding ResetLayoutCommand}" ToolTip.Tip="Put the panels and the window size back to their defaults" />
           <TextBlock Classes="label" Text="Theme" Margin="8,0,0,0" />
           <ComboBox ItemsSource="{x:Static vm:MainVm.Themes}" SelectedItem="{Binding Theme}" MinWidth="96" AutomationProperties.Name="Theme" />

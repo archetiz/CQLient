@@ -4,8 +4,8 @@
   <DockPanel>
     <Border Classes="bar" DockPanel.Dock="Top">
       <WrapPanel ItemSpacing="6" LineSpacing="6">
-        <Button Classes="accent" Content="Run" Command="{Binding RunCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Run the selection, or the statement at the cursor (F5)" />
-        <Button Content="Run all" Command="{Binding RunAllCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Run every statement, stopping at the first error (Shift+F5)" />
+        <Button Classes="accent" Content="Run" Command="{Binding RunCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="{Binding Main.Shortcuts.RunHint, StringFormat='Run the selection, or the statement at the cursor{0}'}" />
+        <Button Content="Run all" Command="{Binding RunAllCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="{Binding Main.Shortcuts.RunAllHint, StringFormat='Run every statement, stopping at the first error{0}'}" />
         <Button Content="Stop" Command="{Binding StopCommand}" IsEnabled="{Binding IsBusy}" ToolTip.Tip="Stop waiting. The server may still finish the statement." />
         <TextBlock Classes="label" Text="Keyspace" Margin="8,0,0,0" />
         <ComboBox ItemsSource="{Binding Keyspaces}" SelectedItem="{Binding Keyspace}" MinWidth="140" PlaceholderText="none" />

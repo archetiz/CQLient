@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:CQLient.App.ViewModels" xmlns:exp="using:CQLient.Core.Export" xmlns:sch="using:CQLient.Core.Schema"
+        xmlns:vm="using:CQLient.App.ViewModels" xmlns:v="using:CQLient.App.Views" xmlns:exp="using:CQLient.Core.Export" xmlns:sch="using:CQLient.Core.Schema"
         x:Class="CQLient.App.Views.DialogWindow" x:DataType="vm:DialogVm"
         Title="{Binding Title}" Icon="/Assets/icon.ico" Width="{Binding Width}" SizeToContent="Height" MaxHeight="760" CanMinimize="False" CanMaximize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Surface}">
@@ -47,6 +47,8 @@
         <TextBox Classes="code" Text="{Binding Text, Mode=OneWay}" MinHeight="120" MaxHeight="460" />
       </StackPanel>
     </DataTemplate>
+
+    <DataTemplate DataType="vm:ShortcutsVm"><v:ShortcutsView /></DataTemplate>
 
     <DataTemplate DataType="vm:ConnectionDialogVm">
       <StackPanel Classes="form">

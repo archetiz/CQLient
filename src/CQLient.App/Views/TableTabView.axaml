@@ -11,7 +11,7 @@
           <Border Classes="bar" DockPanel.Dock="Top">
             <StackPanel Spacing="6">
               <WrapPanel ItemSpacing="6" LineSpacing="6">
-                <Button Classes="accent" Content="Run" Command="{Binding RunCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Run the query below (F5)" />
+                <Button Classes="accent" Content="Run" Command="{Binding RunCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="{Binding Main.Shortcuts.RunHint, StringFormat='Run the query below{0}'}" />
                 <Button Content="Add filter" Command="{Binding AddFilterCommand}" />
                 <Button Content="Add row" Command="{Binding AddRowCommand}" IsVisible="{Binding IsEditable}" />
                 <Button Content="Delete rows" Command="{Binding DeleteRowsCommand}" IsVisible="{Binding IsEditable}" />

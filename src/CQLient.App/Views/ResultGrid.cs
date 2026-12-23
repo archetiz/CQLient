@@ -91,17 +91,25 @@ public sealed class ResultGrid : UserControl
     private async void OnGridKeyDown(object? sender, KeyEventArgs e)
     {
         if (Host is not { } host || e.Source is TextBox) return;
-        var command = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
-        if (e.Key == Key.C && e.KeyModifiers == command)
+        var shortcuts = host.Shortcuts;
+        if (shortcuts.Matches(ShortcutCommand.EditCell, e))
+        {
+            e.Handled = true;
+            if (!IsEditable || _grid.SelectedItem is not { } row || _grid.CurrentColumn is not { } column) return;
+            _grid.ScrollIntoView(row, column);
+            _grid.BeginEdit();
+        }
+        else if (shortcuts.Matches(ShortcutCommand.Copy, e))
         {
             e.Handled = true;
             if (host.SelectedRows.Count > 1) await host.CopyRowsAsync(); else await host.CopyCellAsync();
         }
-        else if (e.Key == Key.Delete && IsEditable && host is TableTabVm table)
+        else if (shortcuts.Matches(ShortcutCommand.DeleteRows, e) && IsEditable && host is TableTabVm table)
         {
             e.Handled = true;
             table.DeleteRowsCommand.Execute(null);
         }
+        else if (e.Key == Key.F2) e.Handled = true; // the grid's own key, which the user gave up
     }
 
     private MenuFlyout BuildMenu()

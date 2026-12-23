@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CQLient.App.ViewModels"
+             x:Class="CQLient.App.Views.ShortcutsView" x:DataType="vm:ShortcutsVm">
+  <StackPanel Spacing="10">
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Choose Add, then press the new keys. Esc cancels." />
+    <!-- Scrolls on its own, so that notes below stay in sight. -->
+    <ScrollViewer MaxHeight="570">
+      <ItemsControl ItemsSource="{Binding Groups}" Margin="0,0,14,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ShortcutGroup">
+            <StackPanel Margin="0,0,0,12">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                  <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ShortcutRow">
+                        <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,4">
+                          <Grid ColumnDefinitions="260,*,Auto,Auto">
+                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Panel Grid.Column="1" Margin="8,0">
+                              <TextBlock Classes="muted" Text="None" VerticalAlignment="Center" IsVisible="{Binding HasNoKeys}" />
+                              <ItemsControl ItemsSource="{Binding Keys}" VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:ShortcutKey">
+                                    <Border Background="{DynamicResource AppBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Padding="8,0,0,0">
+                                      <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <TextBlock Text="{Binding Text}" VerticalAlignment="Center" />
+                                        <Button Classes="flat" Content="✕" FontSize="10" Foreground="{DynamicResource Muted}" Padding="6,4" ToolTip.Tip="Remove" AutomationProperties.Name="{Binding RemoveLabel}"
+                                                Command="{Binding $parent[UserControl].((vm:ShortcutsVm)DataContext).RemoveCommand}" CommandParameter="{Binding}" />
+                                      </StackPanel>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </Panel>
+                            <Button Grid.Column="2" Classes="flat" Content="Reset" IsVisible="{Binding IsChanged}" Margin="0,0,6,0" ToolTip.Tip="Restore the default keys" AutomationProperties.Name="{Binding ResetName}"
+                                    Command="{Binding $parent[UserControl].((vm:ShortcutsVm)DataContext).ResetCommand}" CommandParameter="{Binding}" />
+                            <Button Grid.Column="3" Content="{Binding AddText}" Classes.accent="{Binding IsRecording}" MinWidth="100" HorizontalContentAlignment="Center" LostFocus="RecordingLostFocus" AutomationProperties.Name="{Binding AddName}"
+                                    Command="{Binding $parent[UserControl].((vm:ShortcutsVm)DataContext).RecordCommand}" CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding Note, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <Button Content="Restore all defaults" Command="{Binding ResetAllCommand}" />
+  </StackPanel>
+</UserControl>

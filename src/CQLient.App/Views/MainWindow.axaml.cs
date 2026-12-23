@@ -53,22 +53,34 @@ public partial class MainWindow : Window
         StartAutoSave(main);
         KeepTreeFocus(main);
 
-        // Ctrl on Windows and Linux, Cmd on macOS.
-        var command = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
-        void Bind(Key key, KeyModifiers modifiers, Action action) =>
-            KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(key, modifiers), Command = new RelayCommand(action) });
-        Bind(Key.N, command, () => { if (main.NewQueryCommand.CanExecute(null)) main.NewQueryCommand.Execute(null); });
-        Bind(Key.W, command, () => main.CloseTabCommand.Execute(null));
-        Bind(Key.O, command | KeyModifiers.Shift, () => { if (main.OpenSessionCommand.CanExecute(null)) main.OpenSessionCommand.Execute(null); });
-        Bind(Key.S, command | KeyModifiers.Shift, () => { if (main.SaveSessionCommand.CanExecute(null)) main.SaveSessionCommand.Execute(null); });
+        BindShortcuts(main);
+        main.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVm.Shortcuts)) BindShortcuts(main); };
+    }
+
+    private void BindShortcuts(MainVm main)
+    {
+        static void Execute(System.Windows.Input.ICommand command) { if (command.CanExecute(null)) command.Execute(null); }
         void Run(bool all)
         {
             if (main.SelectedTab is QueryTabVm query) (all ? query.RunAllCommand : query.RunCommand).Execute(null);
             else if (main.SelectedTab is TableTabVm table) table.RunCommand.Execute(null);
         }
-        Bind(Key.F5, KeyModifiers.None, () => Run(false));
-        Bind(Key.F5, KeyModifiers.Shift, () => Run(true));
-        Bind(Key.Enter, command, () => Run(false));
+        KeyBindings.Clear();
+        foreach (var shortcut in Shortcuts.Commands)
+        {
+            Action? action = shortcut switch
+            {
+                ShortcutCommand.Run => () => Run(false),
+                ShortcutCommand.RunAll => () => Run(true),
+                ShortcutCommand.NewQuery => () => Execute(main.NewQueryCommand),
+                ShortcutCommand.CloseTab => () => main.CloseTabCommand.Execute(null),
+                ShortcutCommand.SaveSession => () => Execute(main.SaveSessionCommand),
+                ShortcutCommand.OpenSession => () => Execute(main.OpenSessionCommand),
+                _ => null // handled where they work: the editor, the Explorer and the results
+            };
+            if (action is null) continue;
+            foreach (var keys in main.Shortcuts[shortcut]) KeyBindings.Add(new KeyBinding { Gesture = keys, Command = new RelayCommand(action) });
+        }
     }
 
     /// <summary>Rebuilding the tree removes the focused item; its replacement takes over the focus.</summary>
@@ -125,17 +137,19 @@ public partial class MainWindow : Window
 
     private async void TreeKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None || Main is not { } main || NodeAt(e.Source) is not { } node) return;
-        if (e.Key == Key.Space && node.Children.Count > 0)
-        {
-            e.Handled = true;
-            node.IsExpanded = !node.IsExpanded;
-        }
-        else if (e.Key == Key.Enter && MainVm.CanActivate(node))
+        if (Main is not { } main || NodeAt(e.Source) is not { } node) return;
+        var open = main.Shortcuts.Matches(ShortcutCommand.OpenItem, e);
+        if (open && MainVm.CanActivate(node))
         {
             e.Handled = true;
             await main.ActivateAsync(node);
         }
+        else if (open || main.Shortcuts.Matches(ShortcutCommand.ToggleItem, e))
+        {
+            e.Handled = true;
+            if (node.Children.Count > 0) node.IsExpanded = !node.IsExpanded;
+        }
+        else if (e.Key == Key.Enter) e.Handled = true; // the tree's own key, which the user gave up
     }
 
     private void TreeContextRequested(object? sender, ContextRequestedEventArgs e)

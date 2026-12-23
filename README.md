@@ -21,17 +21,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 - **Export:** CSV, JSON or CQL `INSERT` statements, for the loaded rows or everything that matches.
 - **Schema:** create, alter and drop. Right-click a table to add an index or a materialized view to it. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
 - **Layout:** drag a panel by its dotted grip (the **Explorer** title, the query or results of a query or table tab) to any side, or click the grip to choose one. Positions, sizes and the window size are kept between sessions; **Reset layout** at the bottom restores the defaults.
-
-| Keys (Cmd instead of Ctrl on macOS) | |
-|---|---|
-| F5 or Ctrl+Enter | Run the selection or the statement at the cursor; run a table's query |
-| Shift+F5 | Run every statement |
-| Ctrl+Space | Suggestions |
-| Ctrl+N / Ctrl+W | New query / close tab (or middle-click it) |
-| Ctrl+Shift+S / Ctrl+Shift+O | Save / open a session |
-| Enter / Space in the Explorer | Open the table, view, index or type / expand or collapse the item |
-| F2, Enter, Esc | Edit a cell, accept, undo |
-| Double-click a column edge | Fit the column to its longest loaded value |
+- **Keyboard shortcuts:** **Shortcuts…** at the bottom lists the commands and changes their keys, including those of the Explorer and the results. A command can have several shortcuts, or none.
 
 ## Good to know
 

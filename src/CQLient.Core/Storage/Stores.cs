@@ -46,6 +46,8 @@ public sealed record AppSettings
     public string Theme { get; init; } = "System";
     public int PageSize { get; init; } = 100;
     public InterfaceLayout Layout { get; init; } = new();
+    /// <summary>The keys of each command the user changed; the others keep their defaults.</summary>
+    public Dictionary<string, string[]>? Shortcuts { get; init; }
 }
 
 public enum PanelSide { Left, Right, Top, Bottom }

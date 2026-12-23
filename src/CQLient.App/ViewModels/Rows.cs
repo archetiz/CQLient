@@ -116,6 +116,7 @@ public sealed class RowVm : ObservableObject
 /// <summary>Implemented by view models that show a grid, so the grid can report what the user is pointing at.</summary>
 public interface IGridHost
 {
+    Shortcuts Shortcuts { get; }
     IReadOnlyList<RowVm> SelectedRows { get; set; }
     CellVm? CurrentCell { get; set; }
     IDialogs Dialogs { get; }
