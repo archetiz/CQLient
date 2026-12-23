@@ -28,6 +28,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 | Ctrl+Space | Suggestions |
 | Ctrl+N / Ctrl+W | New query / close tab (or middle-click it) |
 | Ctrl+Shift+S / Ctrl+Shift+O | Save / open a session |
+| Enter / Space in the Explorer | Open the table or view / expand or collapse the item |
 | F2, Enter, Esc | Edit a cell, accept, undo |
 | Double-click a column edge | Fit the column to its longest loaded value |
 

@@ -24,6 +24,8 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => { if (WindowState == WindowState.Normal) _normalSize = ClientSize; });
         // Tree items mark double taps as handled when they expand, so ask for handled ones too.
         Tree.AddHandler(DoubleTappedEvent, TreeDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
+        // Tree items expand and collapse on Enter themselves, so get to the keys first.
+        Tree.AddHandler(KeyDownEvent, TreeKeyDown, RoutingStrategies.Tunnel);
         Documents.AddHandler(PointerReleasedEvent, (_, e) =>
         {
             // Tab pages contain tab strips of their own; only the document tabs close.
@@ -95,9 +97,17 @@ public partial class MainWindow : Window
 
     private async void TreeKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || Main is not { SelectedNode: { } node } main) return;
-        e.Handled = true;
-        await main.ActivateAsync(node);
+        if (e.KeyModifiers != KeyModifiers.None || Main is not { } main || NodeAt(e.Source) is not { } node) return;
+        if (e.Key == Key.Space && node.Children.Count > 0)
+        {
+            e.Handled = true;
+            node.IsExpanded = !node.IsExpanded;
+        }
+        else if (e.Key == Key.Enter && MainVm.CanActivate(node))
+        {
+            e.Handled = true;
+            await main.ActivateAsync(node);
+        }
     }
 
     private void TreeContextRequested(object? sender, ContextRequestedEventArgs e)

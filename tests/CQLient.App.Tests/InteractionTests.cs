@@ -129,4 +129,39 @@ public class InteractionTests
         Assert.Contains(w.Main.ActionsFor(w.Main.SelectedNode), a => a.Label == "Drop table…" && a.IsDanger);
         window.Hide();
     }
+
+    [AvaloniaFact]
+    public async Task Tree_opens_on_enter_and_expands_on_space()
+    {
+        var (w, window) = await OpenAsync();
+        await using var _ = w;
+        w.Main.Filter = "people";
+        await Settle();
+        TextBlock Text(string text) => window.GetVisualDescendants().OfType<TreeViewItem>().First(i => i.DataContext is NodeVm n && n.Title == text && n.Keyspace?.Name == w.Keyspace)
+            .GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
+
+        await Click(window, Text("people"));
+        var table = w.Main.SelectedNode!;
+        Assert.False(table.IsExpanded);
+        await Press(window, PhysicalKey.Space);
+        Assert.True(table.IsExpanded);
+        await Press(window, PhysicalKey.Space);
+        Assert.False(table.IsExpanded);
+        Assert.Empty(w.Main.Tabs);
+
+        await Press(window, PhysicalKey.Enter);
+        for (var i = 0; i < 100 && w.Main.SelectedTab is not { IsBusy: false }; i++) await Task.Delay(50);
+        Assert.Equal("people", Assert.IsType<TableTabVm>(w.Main.SelectedTab).Table.Name);
+        Assert.False(table.IsExpanded);
+
+        // Items that open nothing still expand and collapse on Enter.
+        await Click(window, Text("Tables"));
+        var folder = w.Main.SelectedNode!;
+        Assert.True(folder.IsExpanded);
+        await Press(window, PhysicalKey.Enter);
+        Assert.False(folder.IsExpanded);
+        await Press(window, PhysicalKey.Space);
+        Assert.True(folder.IsExpanded);
+        window.Hide();
+    }
 }

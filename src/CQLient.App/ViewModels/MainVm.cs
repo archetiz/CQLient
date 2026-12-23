@@ -510,6 +510,9 @@ public sealed partial class MainVm : ObservableObject
         catch (Exception e) { await ShowErrorAsync("Could not read the definition", e); }
     }
 
+    /// <summary>Whether <see cref="ActivateAsync"/> does anything for this node.</summary>
+    public static bool CanActivate(NodeVm node) => node.Kind is NodeKind.Table or NodeKind.View || node is { Kind: NodeKind.Connection, Connection.IsConnected: false };
+
     public Task ActivateAsync(NodeVm node) => node.Kind switch
     {
         NodeKind.Connection when !node.Connection.IsConnected => ConnectAsync(node.Connection),

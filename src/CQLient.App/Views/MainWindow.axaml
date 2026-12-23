@@ -40,7 +40,7 @@
           </StackPanel>
         </Border>
         <Panel>
-          <TreeView Name="Tree" ItemsSource="{Binding Tree}" SelectedItem="{Binding SelectedNode}" ContextRequested="TreeContextRequested" KeyDown="TreeKeyDown">
+          <TreeView Name="Tree" ItemsSource="{Binding Tree}" SelectedItem="{Binding SelectedNode}" ContextRequested="TreeContextRequested">
             <TreeView.Styles>
               <Style Selector="TreeViewItem" x:DataType="vm:NodeVm">
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
