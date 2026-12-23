@@ -128,6 +128,7 @@ public class TableViewTests
         Assert.Equal("40 rows", tab.Count);
         await Run("SELECT * FROM readings");
         Assert.Empty(tab.Filters);
+        for (var i = 0; i < 100 && !tab.HasNext; i++) await Task.Delay(20); // found out after the rows are shown
         Assert.True(tab.HasNext);
     }
 

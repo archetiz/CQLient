@@ -27,6 +27,7 @@ public sealed partial class MainVm : ObservableObject
         (_storage, Dialogs, _protector) = (storage, dialogs, protector);
         Settings = storage.LoadSettings();
         History = new(storage.LoadHistory());
+        _lastSession = storage.LoadLastSession();
         foreach (var profile in storage.LoadProfiles()) Track(new ConnectionVm(profile));
         RebuildTree();
     }
@@ -231,7 +232,14 @@ public sealed partial class MainVm : ObservableObject
     {
         Tabs.Add(tab);
         SelectedTab = tab;
+        TabsChanged();
+    }
+
+    private void TabsChanged()
+    {
         OnPropertyChanged(nameof(HasNoTabs));
+        SaveSessionCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanReopenBesideTabs));
     }
 
     private void Remove(TabVm tab)
@@ -241,7 +249,7 @@ public sealed partial class MainVm : ObservableObject
         tab.OnClosed();
         Tabs.Remove(tab);
         if (wasSelected || SelectedTab is null) SelectedTab = Tabs.ElementAtOrDefault(Math.Min(index, Tabs.Count - 1));
-        OnPropertyChanged(nameof(HasNoTabs));
+        TabsChanged();
     }
 
     public async Task<bool> ConfirmLosingAsync(IEnumerable<TabVm> tabs)
@@ -266,9 +274,16 @@ public sealed partial class MainVm : ObservableObject
 
     public QueryTabVm OpenQuery(ConnectionVm connection, string? keyspace, string text)
     {
-        var tab = new QueryTabVm(this, connection, keyspace, text, ++_queryCount);
+        var tab = new QueryTabVm(this, connection, keyspace, text, NextQueryNumber());
         Open(tab);
         return tab;
+    }
+
+    /// <summary>Skips numbers that tabs from an opened session already use.</summary>
+    private int NextQueryNumber()
+    {
+        do _queryCount++; while (Tabs.Any(t => t.Title == $"Query {_queryCount}"));
+        return _queryCount;
     }
 
     public async Task OpenTableAsync(ConnectionVm connection, TableInfo table)
@@ -283,12 +298,170 @@ public sealed partial class MainVm : ObservableObject
         await tab.RefreshAsync();
     }
 
+    // ---- sessions ----
+
+    private string _sessionName = "session";
+    /// <summary>What the user's session file holds, in the form of <see cref="SavedSession.Content"/>.</summary>
+    private string? _savedContent;
+    private string? _autoSaved;
+    /// <summary>Tabs of the last session that wait for a connection; still kept in the background until they are opened.</summary>
+    private IReadOnlyList<SavedTab> _notReopened = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanReopenLastSession), nameof(CanReopenBesideTabs)), NotifyCanExecuteChangedFor(nameof(ReopenLastSessionCommand))]
+    private SavedSession? _lastSession;
+    public bool CanReopenLastSession => LastSession is not null;
+    /// <summary>Without tabs, the empty page offers it instead.</summary>
+    public bool CanReopenBesideTabs => CanReopenLastSession && !HasNoTabs;
+    private bool CanSaveSession => Tabs.Count > 0;
+
+    private SavedSession CaptureSession() =>
+        new(SavedSession.CurrentVersion, SelectedTab is { } selected ? Tabs.IndexOf(selected) : 0, Tabs.Select(t => t.Capture()).ToArray());
+
+    /// <summary>Whether the open tabs differ from the session file last saved or opened.</summary>
+    public bool HasSessionChanges => Tabs.Count > 0 && CaptureSession().Content() != _savedContent;
+
+    /// <summary>Writes the open tabs to a file. Results and unapplied row changes are not part of it.</summary>
+    [RelayCommand(CanExecute = nameof(CanSaveSession))]
+    public Task SaveSessionAsync() => TrySaveSessionAsync();
+
+    /// <returns>False when nothing was saved, because the user cancelled or it failed.</returns>
+    private async Task<bool> TrySaveSessionAsync()
+    {
+        try
+        {
+            if (await Dialogs.PickSaveAsync(_sessionName, SavedSession.Extension) is not { } path) return false;
+            foreach (var tab in Tabs) tab.OnSessionSaved();
+            var session = CaptureSession();
+            session.Save(path);
+            _savedContent = session.Content();
+            _sessionName = Path.GetFileNameWithoutExtension(path);
+            Status = $"Session saved to {path}" + (Tabs.OfType<TableTabVm>().Any(t => t.HasPending) ? ", without the row changes that are not applied yet" : "");
+            return true;
+        }
+        catch (Exception e) { await ShowErrorAsync("Could not save the session", e); return false; }
+    }
+
+    /// <summary>Keeps the open tabs for <see cref="ReopenLastSessionAsync"/>. With none open, the previous ones stay.</summary>
+    /// <returns>Whether the open tabs are kept.</returns>
+    public bool AutoSaveSession()
+    {
+        if (Tabs.Count == 0) return false;
+        var open = CaptureSession();
+        var session = (open with { Tabs = [.. open.Tabs, .. _notReopened], IsUnsaved = open.Content() != _savedContent }).WithoutPasswords();
+        var json = session.ToJson();
+        if (json == _autoSaved) return true;
+        try
+        {
+            _storage.SaveLastSession(session);
+            _autoSaved = json;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Status = "Could not keep the open tabs: " + e.Message; return false; }
+    }
+
+    /// <summary>Asks what to do with work that closing the window would lose.</summary>
+    /// <returns>False when the window should stay open.</returns>
+    public async Task<bool> ConfirmCloseAsync()
+    {
+        var kept = AutoSaveSession();
+        if (!HasSessionChanges) return await ConfirmLosingAsync(Tabs);
+        var message = (Tabs.Count == 1 ? "The open tab has" : $"The {Tabs.Count} open tabs have") + " changes that are not saved in a session file."
+            + (kept ? " Without saving, “Reopen last session” can bring the tabs back the next time you start CQLient." : "");
+        var pending = Tabs.OfType<TableTabVm>().Select(t => t.UnsavedWork).OfType<string>().ToArray();
+        if (pending.Length > 0) message += "\n\nThese are lost either way, because sessions do not include them:\n" + string.Join("\n", pending);
+        var dialog = new ConfirmVm("Save the session before closing?", message, "Save session…") { AlternateText = "Close without saving" };
+        return await Dialogs.ShowAsync(dialog) && (dialog.ChoseAlternate || await TrySaveSessionAsync());
+    }
+
+    /// <summary>Adds the tabs of a session file to the open ones.</summary>
+    [RelayCommand]
+    public async Task OpenSessionAsync()
+    {
+        SavedSession session;
+        string path;
+        try
+        {
+            if (await Dialogs.PickOpenAsync(SavedSession.Extension) is not { } picked) return;
+            session = SavedSession.Load(path = picked);
+        }
+        catch (Exception e) { await ShowErrorAsync("Could not open the session", e); return; }
+        var name = Path.GetFileNameWithoutExtension(path);
+        await AddTabsAsync(session, $"Opened session {name}", "The session file still contains them.", (_, alone) => { if (alone) _sessionName = name; });
+    }
+
+    /// <summary>Adds the tabs that were open when the app last closed.</summary>
+    [RelayCommand(CanExecute = nameof(CanReopenLastSession))]
+    public async Task ReopenLastSessionAsync()
+    {
+        if (LastSession is not { } session) return;
+        await AddTabsAsync(session, "Reopened the last session", "Tabs that only lack a connection can be reopened once it works.", (offline, _) =>
+        {
+            _notReopened = offline;
+            LastSession = offline.Count > 0 ? session with { Tabs = offline } : null;
+        });
+    }
+
+    /// <summary>Opens the tabs next to the current ones, connecting where needed. Query tabs are not run.</summary>
+    /// <param name="added">Called before rows load, with the tabs that had no connection and whether no other tabs were open.</param>
+    private async Task AddTabsAsync(SavedSession session, string done, string hint, Action<IReadOnlyList<SavedTab>, bool> added)
+    {
+        var connections = session.Tabs.Select(t => t.Connection).Distinct().ToDictionary(c => c, FindConnection);
+        foreach (var connection in connections.Values.OfType<ConnectionVm>().Distinct()) await ConnectAsync(connection);
+
+        var problems = new List<string>();
+        var offline = new List<SavedTab>();
+        var tabs = new List<TabVm>();
+        var alone = Tabs.Count == 0;
+        TabVm? selected = null;
+        foreach (var saved in session.Tabs)
+        {
+            var name = saved is SavedTableTab s ? $"{s.Keyspace}.{s.Table}" : ((SavedQueryTab)saved).Title;
+            if (connections[saved.Connection] is not { IsConnected: true } connection)
+            {
+                offline.Add(saved);
+                problems.Add($"{name}: " + (connections[saved.Connection] is { } known ? $"not connected to {known.Profile.Name}" : $"there is no connection “{saved.Connection.Name}” ({saved.Connection.Hosts})"));
+                continue;
+            }
+            TabVm tab;
+            if (saved is SavedTableTab table)
+            {
+                if (connection.Schema.Table(table.Keyspace, table.Table) is not { } info)
+                {
+                    problems.Add($"{name}: this table no longer exists on {connection.Profile.Name}");
+                    continue;
+                }
+                tab = new TableTabVm(this, connection, info, table);
+            }
+            else
+            {
+                tab = new QueryTabVm(this, connection, (SavedQueryTab)saved);
+                // Two tabs called “Query 1” could not be told apart; names of files stay.
+                if (Tabs.Any(t => t.Title == tab.Title) && tab.Title.StartsWith("Query ") && int.TryParse(tab.Title[6..], out _)) tab.Title = $"Query {NextQueryNumber()}";
+            }
+            Tabs.Add(tab);
+            tabs.Add(tab);
+            if (ReferenceEquals(saved, session.Tabs.ElementAtOrDefault(session.SelectedTab))) selected = tab;
+        }
+        if (tabs.Count > 0) SelectedTab = selected ?? tabs[0];
+        // Next to other tabs the combination is new, so it counts as not saved.
+        if (alone && !session.IsUnsaved && tabs.Count > 0) _savedContent = CaptureSession().Content();
+        added(offline, alone && tabs.Count > 0);
+        TabsChanged();
+        if (tabs.Count > 0 || problems.Count == 0) Status = done;
+        await Task.WhenAll(tabs.OfType<TableTabVm>().Select(t => t.RefreshAsync()));
+        if (problems.Count > 0)
+            await Dialogs.ShowAsync(new ConfirmVm(tabs.Count > 0 ? "Some tabs could not be opened" : "Could not open the session",
+                string.Join("\n", problems) + "\n\n" + hint, "Close") { IsMessage = true });
+    }
+
+    /// <summary>The connection a session was saved with, or one to the same server under the same name, e.g. on another computer.</summary>
+    private ConnectionVm? FindConnection(SavedConnection saved) => _connections.FirstOrDefault(c => c.Profile.Id == saved.Id)
+        ?? _connections.FirstOrDefault(c => c.Profile.Name == saved.Name && c.Profile.Hosts == saved.Hosts);
+
     // ---- history ----
 
     public void AddHistory(HistoryEntry entry)
     {
-        // Role statements can contain passwords, which must not end up in a plain file.
-        if (CqlTokenizer.Tokenize(entry.Cql).Any(t => t.Is(entry.Cql, "PASSWORD"))) return;
+        if (CqlTokenizer.MentionsPassword(entry.Cql)) return;
         if (History.FirstOrDefault() is { } last && last.Cql == entry.Cql && last.Keyspace == entry.Keyspace) History.RemoveAt(0);
         History.Insert(0, entry);
         while (History.Count > 500) History.RemoveAt(History.Count - 1);

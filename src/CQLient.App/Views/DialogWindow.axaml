@@ -228,10 +228,11 @@
     <Border Grid.Row="2" Classes="errorBar" CornerRadius="4" Margin="0,12,0,0" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
       <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
     </Border>
-    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="0,16,0,0">
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,16,0,0">
       <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Margin="0,0,16,0" />
       <Button Grid.Column="1" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" IsCancel="True" Margin="0,0,8,0" />
-      <Button Grid.Column="2" Content="{Binding OkText}" Command="{Binding OkCommand}" Classes="accent" Classes.danger="{Binding IsDanger}" Name="Ok" />
+      <Button Grid.Column="2" Content="{Binding AlternateText}" Command="{Binding AlternateCommand}" IsVisible="{Binding AlternateText, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0,0,8,0" />
+      <Button Grid.Column="3" Content="{Binding OkText}" Command="{Binding OkCommand}" Classes="accent" Classes.danger="{Binding IsDanger}" Name="Ok" />
     </Grid>
   </Grid>
 </Window>

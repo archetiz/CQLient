@@ -69,6 +69,19 @@ public sealed partial class QueryTabVm : TabVm, IGridHost, ICqlEditorHost
         connection.Changed += OnSchemaChanged;
     }
 
+    public QueryTabVm(MainVm main, ConnectionVm connection, SavedQueryTab saved) : this(main, connection, saved.Keyspace, saved.Text, 0)
+    {
+        Title = saved.Title;
+        if (saved.IsUnsaved) _clean = "";
+        if (!Keyspaces.Contains(Keyspace)) Keyspace = null;
+        Caret = Math.Clamp(saved.Caret, 0, Document.TextLength);
+        if (ConsistencyLevels.Contains(saved.Consistency)) Consistency = saved.Consistency;
+        (Tracing, Limit) = (saved.Tracing, saved.Limit);
+    }
+
+    public override SavedTab Capture() => new SavedQueryTab(SavedConnection, Title, Keyspace, Document.Text, Caret, Consistency, Tracing, Limit, UnsavedWork is not null);
+    public override void OnSessionSaved() => _clean = Document.Text;
+
     public override string Icon => "Query";
     public override string? UnsavedWork => Document.Text.Trim().Length > 0 && Document.Text != _clean ? $"{Title}: text that was not run or saved" : null;
     public override void OnClosed() { _running?.Cancel(); Connection.Changed -= OnSchemaChanged; }

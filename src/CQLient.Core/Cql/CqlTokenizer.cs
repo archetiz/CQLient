@@ -15,6 +15,9 @@ public readonly record struct CqlToken(CqlTokenKind Kind, int Start, int Length,
 /// <summary>Minimal CQL lexer: enough to find statement boundaries, names and brackets without being fooled by quotes or comments.</summary>
 public static class CqlTokenizer
 {
+    /// <summary>Role statements can contain passwords, which must not end up in a plain file without the user asking for it.</summary>
+    public static bool MentionsPassword(string text) => Tokenize(text).Any(t => t.Is(text, "PASSWORD"));
+
     public static IEnumerable<CqlToken> Tokenize(string text)
     {
         var i = 0;

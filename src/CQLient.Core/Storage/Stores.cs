@@ -83,6 +83,21 @@ public sealed class AppStorage(string folder)
     public List<HistoryEntry> LoadHistory() => Load<List<HistoryEntry>>("history.json") ?? [];
     public void SaveHistory(IEnumerable<HistoryEntry> entries) => Save("history.json", entries.Take(HistoryLimit));
 
+    /// <summary>The tabs that were open most recently, kept without the user asking.</summary>
+    public SavedSession? LoadLastSession()
+    {
+        var path = Path.Combine(folder, LastSession);
+        if (!File.Exists(path)) return null;
+        try { return SavedSession.Load(path); }
+        catch (FormatException) { File.Move(path, path + ".corrupt", overwrite: true); return null; }
+    }
+    public void SaveLastSession(SavedSession session)
+    {
+        Directory.CreateDirectory(folder);
+        session.SaveJson(Path.Combine(folder, LastSession));
+    }
+    private const string LastSession = "last-session.json";
+
     private T? Load<T>(string name) where T : class
     {
         var path = Path.Combine(folder, name);
@@ -99,11 +114,6 @@ public sealed class AppStorage(string folder)
     private void Save<T>(string name, T value)
     {
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, name);
-        var temporary = path + ".tmp";
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var stream = new FileStream(temporary, options)) JsonSerializer.Serialize(stream, value, Json);
-        File.Move(temporary, path, overwrite: true);
+        JsonFile.Write(Path.Combine(folder, name), value, Json);
     }
 }

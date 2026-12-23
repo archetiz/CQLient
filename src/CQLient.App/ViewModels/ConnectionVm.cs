@@ -11,6 +11,8 @@ public sealed partial class ConnectionVm(ConnectionProfile profile) : Observable
     [ObservableProperty] private bool _isConnecting;
     [ObservableProperty] private SchemaSnapshot _schema = SchemaSnapshot.Empty;
 
+    /// <summary>Replaced in tests that run without a server.</summary>
+    public Func<ConnectionProfile, string?, Task<ICqlSession>> Connector { get; set; } = async (profile, password) => await CqlSession.ConnectAsync(profile, password);
     public ICqlSession? Session { get; private set; }
     public bool IsConnected => Session is not null;
     /// <summary>Raised after connecting, disconnecting and every schema reload.</summary>
@@ -24,7 +26,7 @@ public sealed partial class ConnectionVm(ConnectionProfile profile) : Observable
         ICqlSession? session = null;
         try
         {
-            session = await CqlSession.ConnectAsync(Profile, password);
+            session = await Connector(Profile, password);
             Schema = await session.ReadSchemaAsync();
             Session = session;
         }

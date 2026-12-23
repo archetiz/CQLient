@@ -7,6 +7,7 @@ using CQLient.Core.Cql;
 using CQLient.Core.Data;
 using CQLient.Core.Schema;
 using CQLient.Core.Session;
+using CQLient.Core.Storage;
 
 namespace CQLient.App.ViewModels;
 
@@ -42,9 +43,31 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
         connection.Changed += OnSchemaChanged;
     }
 
+    public TableTabVm(MainVm main, ConnectionVm connection, TableInfo table, SavedTableTab saved) : this(main, connection, table)
+    {
+        // Opening the tab runs this, so never take anything but a SELECT from a file.
+        if (CqlScript.Split(saved.Executed) is [{ IsSelect: true } select])
+        {
+            _executed = select.Text;
+            _generated = saved.IsFilterQuery ? _executed : "";
+        }
+        foreach (var filter in saved.Filters)
+            if (table.Column(filter.Column) is { } column && FilterVm.Operators.Contains(filter.Operator))
+                Filters.Add(new FilterVm(table.Columns) { Column = column, Operator = filter.Operator, Value = filter.Value });
+        SyncLimit();
+        Limit = saved.Limit; // may have been typed but not applied yet
+        Document.Text = saved.Text;
+        Document.UndoStack.ClearAll();
+        Caret = Math.Clamp(saved.Caret, 0, Document.TextLength);
+        UseConditions = saved.UseConditions;
+    }
+
+    public override SavedTab Capture() => new SavedTableTab(SavedConnection, Table.Keyspace, Table.Name, Document.Text, Caret, _executed,
+        _executed == _generated, Filters.Select(f => new SavedFilter(f.Column.Name, f.Operator, f.Value)).ToArray(), Limit, UseConditions);
+
     public override string Icon => Table.IsView ? "View" : "Table";
     public override string? UnsavedWork => PendingCount > 0 ? $"{Title}: {PendingCount} unapplied row change{(PendingCount == 1 ? "" : "s")}" : null;
-    public override void OnClosed() { _counting?.Cancel(); Connection.Changed -= OnSchemaChanged; }
+    public override void OnClosed() { _counting?.Cancel(); StopSearching(); Connection.Changed -= OnSchemaChanged; }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAlter))] private TableInfo _table;
     [ObservableProperty] private IReadOnlyList<GridColumn> _columns;
@@ -177,30 +200,108 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
 
     private QueryRequest Query => new(_executed) { PageSize = PageSize, Keyspace = Keyspace };
 
+    private CancellationTokenSource? _searching;
+    /// <summary>The rows the server returned for this page, without the user's edits.</summary>
+    private readonly List<object?[]> _fetched = [];
+    private string _summaryEnd = "";
+
     private Task LoadAsync(byte[]? page) => IsBusy ? Task.CompletedTask : Guard(async () =>
     {
+        StopSearching();
         var result = await Session.ExecuteAsync(Query with { Page = page });
-        // A filtered scan can return short or even empty pages while matches remain, so keep going for a few seconds.
+        var (rows, next, more) = (result.Rows.ToList(), result.NextPage, false);
+        // A filtered scan can return short or even empty pages while matches remain, so give it a moment to fill this one.
         var clock = Stopwatch.StartNew();
-        while (result.Rows.Count < PageSize && result.NextPage is { } more && clock.Elapsed < TimeSpan.FromSeconds(5))
+        while (rows.Count < PageSize && next is { } from && !more && clock.Elapsed < TimeSpan.FromSeconds(1))
         {
-            var extra = await Session.ExecuteAsync(Query with { Page = more, PageSize = PageSize - result.Rows.Count });
-            result = extra with { Rows = [.. result.Rows, .. extra.Rows], Elapsed = result.Elapsed + extra.Elapsed, Warnings = result.Warnings };
+            (var extra, next, more) = await ReadOnAsync(from, rows.Count, CancellationToken.None);
+            rows.AddRange(extra);
         }
-        (_page, _next, _resultColumns) = (page, result.NextPage, result.Columns);
+        (_page, _next, _resultColumns) = (page, next, result.Columns);
         Rows.Clear();
         var blocker = SelectText.EditBlocker(_executed, result.Columns, Table, CqlCompletion.FindTable(_executed, Connection.Schema, Keyspace));
         (IsEditable, EditNote) = (blocker is null, blocker ?? "");
         var columns = result.Columns.Select(c => new GridColumn(c.Name, blocker is null ? Table.Column(c.Name)!.Type with { Fields = c.Type.Fields } : c.Type,
             blocker is null || Table.IsReadOnly ? Table.Column(c.Name)?.Kind ?? ColumnKind.Regular : ColumnKind.Regular)).ToArray();
         if (!columns.SequenceEqual(Columns)) Columns = columns; // otherwise keep the user's column widths and order
-        foreach (var row in result.Rows) Rows.Add(new RowVm(Columns, row, UpdatePending));
-        (HasNext, HasPrevious) = (_next is not null, _previous.Count > 0);
-        Summary = (result.Rows.Count == 0 ? "No rows" : $"Page {_previous.Count + 1}, {result.Rows.Count:N0} rows") + (HasNext && result.Rows.Count < PageSize ? " so far, more of the table left to search" : "") + $", {result.Elapsed.TotalMilliseconds:N0} ms"
-            + (result.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", result.Warnings) : "");
+        _fetched.Clear();
+        _summaryEnd = $", {result.Elapsed.TotalMilliseconds + clock.Elapsed.TotalMilliseconds:N0} ms" + (result.Warnings.Count > 0 ? "  ⚠ " + string.Join(" ", result.Warnings) : "");
+        Show(rows);
+        (HasNext, HasPrevious) = (more, _previous.Count > 0);
+        var searching = next is not null && !more;
+        Summarize(searching ? SearchState.Running : SearchState.Done);
         UpdatePending();
-        Chart.Load(_resultColumns, result.Rows);
+        if (searching) _ = SearchAsync();
     });
+
+    private void Show(IReadOnlyList<object?[]> rows)
+    {
+        _fetched.AddRange(rows);
+        foreach (var row in rows) Rows.Add(new RowVm(Columns, row, UpdatePending));
+        Chart.Load(_resultColumns, _fetched.ToArray());
+    }
+
+    /// <summary>Reads what follows a page that holds <paramref name="count"/> rows.</summary>
+    /// <returns>Rows that still fit on the page and where to read on; or, when they do not fit, where they start and that there are more.</returns>
+    private async Task<(IReadOnlyList<object?[]> Rows, byte[]? Next, bool More)> ReadOnAsync(byte[] next, int count, CancellationToken ct)
+    {
+        // ScyllaDB counts the rows it reads, not those that match, so a small page would make a filtered scan crawl.
+        var size = SelectText.IsFiltering(_executed) ? PageSize : Math.Max(1, PageSize - count);
+        var result = await Session.ExecuteAsync(Query with { Page = next, PageSize = size }, ct);
+        return count + result.Rows.Count > PageSize ? ([], next, true) : (result.Rows, result.NextPage, false);
+    }
+
+    /// <summary>
+    /// A server's paging state only says that it has not looked everywhere yet. So this looks on, adding matches while the
+    /// page has room, until there is certainly another row for the next page or nothing left to read.
+    /// </summary>
+    private async Task SearchAsync()
+    {
+        using var searching = _searching = new CancellationTokenSource();
+        var clock = Stopwatch.StartNew();
+        var more = false;
+        try
+        {
+            // Limited, so that a forgotten tab does not scan a huge table to its end.
+            while (_next is { } next && !more && clock.Elapsed < TimeSpan.FromMinutes(1))
+            {
+                (var rows, var after, more) = await ReadOnAsync(next, _fetched.Count, searching.Token);
+                searching.Token.ThrowIfCancellationRequested();
+                _next = after;
+                if (rows.Count == 0) continue;
+                Show(rows);
+                Summarize(SearchState.Running);
+            }
+            Summarize(_next is null || more ? SearchState.Done : SearchState.Stopped);
+        }
+        catch (Exception) when (searching.IsCancellationRequested) { return; }
+        catch (Exception e)
+        {
+            Error = CqlErrors.Describe(e);
+            Summarize(SearchState.Stopped);
+        }
+        finally { if (_searching == searching) _searching = null; }
+        HasNext = _next is not null; // after giving up, Next searches on
+    }
+
+    private void StopSearching()
+    {
+        if (_searching is not { } searching) return;
+        _searching = null;
+        searching.Cancel();
+        // Stays this way only if what comes next fails.
+        HasNext = _next is not null;
+        Summarize(SearchState.Stopped);
+    }
+
+    private enum SearchState { Done, Running, Stopped }
+
+    private void Summarize(SearchState state)
+    {
+        var partial = _fetched.Count < PageSize;
+        Summary = (_fetched.Count == 0 && state == SearchState.Done ? "No rows" : $"Page {_previous.Count + 1}, {_fetched.Count:N0} rows")
+            + (partial ? state switch { SearchState.Running => " so far, searching for more…", SearchState.Stopped => " so far, more of the table left to search", _ => "" } : "") + _summaryEnd;
+    }
 
     [RelayCommand(CanExecute = nameof(HasNext))]
     private async Task NextAsync()

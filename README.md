@@ -15,6 +15,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 - **Explore:** keyspaces, tables, views, indexes, types and columns, with search. Right-click, or use **Actions**, for what each item offers.
 - **Data:** the query sits above its paged results; edit it and run it again, or let the filter bar write it. Results stay editable while they contain the whole primary key and only plain columns of the table. Edit cells in place, add, duplicate and delete rows, then review the exact CQL before it runs. New rows can generate their key values (UUIDs, numbers, dates).
 - **Query:** schema-aware completion, several statements per tab, consistency level, tracing, history, and opening and saving `.cql` files. Each tab has its own keyspace.
+- **Sessions:** **Save session…** at the bottom writes the open tabs, with their queries, filters and options, to a `.cqlsession` file; **Open session…** adds its tabs to the open ones and connects where needed. Open tabs are also kept in the background: **Reopen last session** brings back those of the previous run. Closing the window with changes that are not in a session file offers to save them. Table tabs load their rows again; query tabs wait for you to run them.
 - **Charts:** bar, line, scatter and histogram over the loaded rows, saved as PNG.
 - **Export:** CSV, JSON or CQL `INSERT` statements, for the loaded rows or everything that matches.
 - **Schema:** create, alter and drop. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
@@ -26,6 +27,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 | Shift+F5 | Run every statement |
 | Ctrl+Space | Suggestions |
 | Ctrl+N / Ctrl+W | New query / close tab (or middle-click it) |
+| Ctrl+Shift+S / Ctrl+Shift+O | Save / open a session |
 | F2, Enter, Esc | Edit a cell, accept, undo |
 | Double-click a column edge | Fit the column to its longest loaded value |
 
@@ -34,9 +36,11 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 - Stopping a query only stops waiting for it. CQL has no way to cancel work on the server.
 - `INSERT` and `UPDATE` overwrite whatever has the same key. Tick **Check that rows exist** to guard edits with `IF EXISTS` / `IF NOT EXISTS`.
 - Sorting a grid sorts the loaded rows only.
+- A query with `ALLOW FILTERING` shows its first matches while it searches on, for up to a minute per page. **Next** becomes available once there is another row, or when that minute is over.
 - Some ScyllaDB versions do not allow counters, views or secondary indexes in keyspaces that use tablets. Turn tablets off when creating the keyspace if you need them.
 - A decimal or timestamp beyond .NET's range is shown exactly in its own column, but fails to load inside a collection.
 - Settings, connections and query history are stored in `%APPDATA%\CQLient` on Windows, `~/Library/Application Support/CQLient` on macOS and `~/.config/CQLient` on Linux. Query history is plain text; statements containing `PASSWORD` are left out.
+- Session files are binary (compressed) but not encrypted, and contain your queries as written, including any password in them. **Open session…** also accepts plain JSON, the form `last-session.json` has. They name connections but never hold their settings or passwords. Results and unapplied row changes are not saved. The automatically kept last session, `last-session.json` next to the settings, leaves out statements containing `PASSWORD`.
 - Saved passwords are encrypted with Windows DPAPI. On macOS and Linux CQLient asks each time; to add a keychain, implement `ISecretProtector` in `src/CQLient.Core/Storage/Stores.cs`.
 
 ## Test

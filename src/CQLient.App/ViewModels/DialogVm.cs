@@ -21,6 +21,11 @@ public abstract partial class DialogVm(string title, string okText) : Observable
     public string OkText { get; } = okText;
     public bool IsDanger { get; init; }
     public virtual bool CanCancel => true;
+    /// <summary>A second way to accept, offered as a button of its own when set.</summary>
+    public string? AlternateText { get; init; }
+    public bool ChoseAlternate { get; private set; }
+    [RelayCommand]
+    public void Alternate() { ChoseAlternate = true; Closed?.Invoke(true); }
     public virtual double Width => 520;
 
     [ObservableProperty] private string? _error;

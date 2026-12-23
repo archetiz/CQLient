@@ -1,6 +1,7 @@
 using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CQLient.Core.Session;
+using CQLient.Core.Storage;
 
 namespace CQLient.App.ViewModels;
 
@@ -29,6 +30,11 @@ public abstract partial class TabVm(MainVm main, ConnectionVm connection) : Obse
     /// <summary>What closing this tab would lose, or null.</summary>
     public virtual string? UnsavedWork => null;
     public virtual void OnClosed() { }
+    /// <summary>What a session file keeps of this tab.</summary>
+    public abstract SavedTab Capture();
+    /// <summary>Called once a session file holds what <see cref="Capture"/> returned.</summary>
+    public virtual void OnSessionSaved() { }
+    protected SavedConnection SavedConnection => new(Connection.Profile.Id, Connection.Profile.Name, Connection.Profile.Hosts);
 
     protected ICqlSession Session => Connection.Session ?? throw new InvalidOperationException("Not connected.");
 

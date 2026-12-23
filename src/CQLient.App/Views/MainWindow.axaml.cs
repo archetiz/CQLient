@@ -48,12 +48,16 @@ public partial class MainWindow : Window
             (Width, Height) = (_defaultSize.Width, _defaultSize.Height);
         };
 
+        StartAutoSave(main);
+
         // Ctrl on Windows and Linux, Cmd on macOS.
         var command = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
         void Bind(Key key, KeyModifiers modifiers, Action action) =>
             KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(key, modifiers), Command = new RelayCommand(action) });
         Bind(Key.N, command, () => { if (main.NewQueryCommand.CanExecute(null)) main.NewQueryCommand.Execute(null); });
         Bind(Key.W, command, () => main.CloseTabCommand.Execute(null));
+        Bind(Key.O, command | KeyModifiers.Shift, () => { if (main.OpenSessionCommand.CanExecute(null)) main.OpenSessionCommand.Execute(null); });
+        Bind(Key.S, command | KeyModifiers.Shift, () => { if (main.SaveSessionCommand.CanExecute(null)) main.SaveSessionCommand.Execute(null); });
         void Run(bool all)
         {
             if (main.SelectedTab is QueryTabVm query) (all ? query.RunAllCommand : query.RunCommand).Execute(null);
@@ -62,6 +66,14 @@ public partial class MainWindow : Window
         Bind(Key.F5, KeyModifiers.None, () => Run(false));
         Bind(Key.F5, KeyModifiers.Shift, () => Run(true));
         Bind(Key.Enter, command, () => Run(false));
+    }
+
+    private void StartAutoSave(MainVm main)
+    {
+        // Often enough that a crash loses little; nothing is written while nothing changes.
+        var timer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => { if (IsVisible) main.AutoSaveSession(); });
+        timer.Start();
+        Closed += (_, _) => timer.Stop();
     }
 
     private void RestoreSize(WindowLayout saved)
@@ -118,7 +130,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
         if (_closeConfirmed || Main is not { } main) return;
         e.Cancel = true;
-        if (!await main.ConfirmLosingAsync(main.Tabs)) return;
+        if (!await main.ConfirmCloseAsync()) return;
         _closeConfirmed = true;
         main.WindowLayout = new(_normalSize.Width, _normalSize.Height, WindowState == WindowState.Maximized);
         // Leave promptly even if a server no longer answers.

@@ -21,6 +21,7 @@ public sealed class ScriptedDialogs : IDialogs
     public List<DialogVm> Shown { get; } = [];
     public Func<DialogVm, bool> Answer { get; set; } = _ => true;
     public string? SavePath { get; set; }
+    public string? OpenPath { get; set; }
     public string? Copied { get; private set; }
 
     public async Task<bool> ShowAsync(DialogVm dialog)
@@ -33,7 +34,7 @@ public sealed class ScriptedDialogs : IDialogs
         return closed;
     }
     public Task<string?> PickSaveAsync(string suggestedName, string extension) => Task.FromResult(SavePath);
-    public Task<string?> PickOpenAsync(string extension) => Task.FromResult<string?>(null);
+    public Task<string?> PickOpenAsync(string extension) => Task.FromResult(OpenPath);
     public Task CopyAsync(string text) { Copied = text; return Task.CompletedTask; }
 }
 

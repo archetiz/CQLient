@@ -38,6 +38,9 @@ public static class SelectText
         return $"SELECT {CqlName.Quote(source.PartitionKey.First().Name)} {select[tokens[from].Start..]}";
     }
 
+    /// <summary>Whether the server may read many rows for each one it returns.</summary>
+    public static bool IsFiltering(string select) => Tokens(select).Any(t => t.Is(select, "FILTERING"));
+
     /// <summary>Index of the LIMIT keyword, ignoring PER PARTITION LIMIT; -1 when there is none.</summary>
     private static int LimitIndex(string select, CqlToken[] tokens) =>
         Array.FindIndex(tokens, t => t.Is(select, "LIMIT") && Array.IndexOf(tokens, t) is > 0 and var i && !tokens[i - 1].Is(select, "PARTITION"));
