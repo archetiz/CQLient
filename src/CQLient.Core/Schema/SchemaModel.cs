@@ -37,7 +37,7 @@ public sealed record KeyspaceInfo(string Name, IReadOnlyDictionary<string, strin
     private static readonly HashSet<string> SystemNames =
     [
         "system", "system_auth", "system_distributed", "system_distributed_everywhere", "system_replicated_keys",
-        "system_schema", "system_traces", "system_views", "system_virtual_schema", "system_audit"
+        "system_schema", "system_traces", "system_views", "system_virtual_schema", "system_audit", "audit"
     ];
 
     public IReadOnlyList<TableInfo> Tables { get; init; } = [];
