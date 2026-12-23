@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -382,5 +383,37 @@ public class SessionTests
         dialog.Show();
         await RenderTests.Capture(dialog, "24-close");
         dialog.Close();
+    });
+
+    [AvaloniaFact]
+    public Task Explorer_keeps_the_keyboard_focus_when_connecting() => InFolder(async folder =>
+    {
+        var (main, _, server) = Start(folder);
+        var window = new MainWindow { Width = 1280, Height = 820 };
+        window.Attach(main);
+        window.Show();
+        await InteractionTests.Settle();
+        var answer = new TaskCompletionSource<ICqlSession>();
+        main.Connections[0].Connector = (_, _) => answer.Task;
+
+        await InteractionTests.Click(window, window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Shop"), times: 2);
+        Assert.True(main.Connections[0].IsConnecting);
+        answer.SetResult(server);
+        await InteractionTests.Settle();
+        Assert.True(main.Connections[0].IsConnected);
+        Assert.Equal("Shop", main.SelectedNode?.Title);
+        await InteractionTests.Press(window, PhysicalKey.ArrowDown);
+        Assert.Equal("shop", main.SelectedNode?.Title);
+
+        // A rebuild leaves the focus alone when it is elsewhere, such as in the search box.
+        var search = window.GetVisualDescendants().OfType<TextBox>().First(t => t.PlaceholderText?.StartsWith("Find") == true);
+        search.Focus();
+        window.KeyTextInput("p");
+        await InteractionTests.Settle();
+        window.KeyTextInput("e");
+        await InteractionTests.Settle();
+        Assert.Equal("pe", main.Filter);
+        Assert.True(search.IsFocused);
+        window.Hide();
     });
 }

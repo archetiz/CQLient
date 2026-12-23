@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         };
 
         StartAutoSave(main);
+        KeepTreeFocus(main);
 
         // Ctrl on Windows and Linux, Cmd on macOS.
         var command = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
@@ -68,6 +69,33 @@ public partial class MainWindow : Window
         Bind(Key.F5, KeyModifiers.None, () => Run(false));
         Bind(Key.F5, KeyModifiers.Shift, () => Run(true));
         Bind(Key.Enter, command, () => Run(false));
+    }
+
+    /// <summary>Rebuilding the tree removes the focused item; its replacement takes over the focus.</summary>
+    private void KeepTreeFocus(MainVm main)
+    {
+        // The last focus within this window, which also holds while a dialog or menu is open.
+        bool inTree = false, restore = false, pending = false;
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (e.Source is Avalonia.Visual v && GetTopLevel(v) == this) inTree = Tree.IsVisualAncestorOf(v);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        void Focus()
+        {
+            pending = false;
+            Tree.UpdateLayout(); // creates the new items
+            var item = main.SelectedNode is { } node ? Tree.TreeContainerFromItem(node) : null;
+            (item ?? Tree.ContainerFromIndex(0))?.Focus();
+        }
+        main.TreeRebuilding += () => restore = inTree;
+        main.TreeRebuilt += () =>
+        {
+            if (!restore) return;
+            inTree = true; // removing the focused item may have moved the focus
+            // Never take the focus from an open dialog.
+            if (IsActive) Focus(); else pending = true;
+        };
+        Activated += (_, _) => Dispatcher.UIThread.Post(() => { if (pending && inTree) Focus(); pending = false; });
     }
 
     private void StartAutoSave(MainVm main)

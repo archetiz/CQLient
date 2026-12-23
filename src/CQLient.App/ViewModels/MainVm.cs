@@ -84,8 +84,12 @@ public sealed partial class MainVm : ObservableObject
         _connections.Add(connection);
     }
 
+    /// <summary>Raised around replacing every tree node, so the view can keep the keyboard focus in the tree.</summary>
+    public event Action? TreeRebuilding, TreeRebuilt;
+
     private void RebuildTree()
     {
+        TreeRebuilding?.Invoke();
         var selected = SelectedNode;
         Tree.Clear();
         foreach (var connection in _connections)
@@ -96,6 +100,7 @@ public sealed partial class MainVm : ObservableObject
         SelectedNode = selected is null ? null : Tree.SelectMany(Flatten).FirstOrDefault(n =>
             n.Kind == selected.Kind && n.Title == selected.Title && n.Connection == selected.Connection && n.Keyspace?.Name == selected.Keyspace?.Name && n.Table?.Name == selected.Table?.Name)
             ?? Tree.FirstOrDefault(n => n.Connection == selected.Connection); // e.g. after disconnecting
+        TreeRebuilt?.Invoke();
     }
 
     private static IEnumerable<NodeVm> Flatten(NodeVm node) => node.Children.SelectMany(Flatten).Prepend(node);
