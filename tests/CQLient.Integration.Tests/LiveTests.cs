@@ -223,7 +223,7 @@ public abstract class LiveTests(LiveServer live)
         await live.Run(DdlBuilder.AddColumn(table, "extra", CqlType.Of("int"), false));
         await live.Run(DdlBuilder.DropColumn(table, "extra"));
         await live.Run(DdlBuilder.RenameColumn(table, "order", "position"));
-        await live.Run(DdlBuilder.AlterOptions(table, "changed", 60));
+        await live.Run(DdlBuilder.AlterOptions(table, table with { Comment = "changed", DefaultTtl = 60 }));
         await live.Run(DdlBuilder.CreateIndex(table, "tags_idx", "tags", "VALUES"));
         await live.Run($"CREATE MATERIALIZED VIEW odd_view AS SELECT \"Odd col\", b, position FROM \"OddName\" WHERE \"Odd col\" IS NOT NULL AND b IS NOT NULL AND position IS NOT NULL PRIMARY KEY (b, \"Odd col\", position)");
 
@@ -272,15 +272,65 @@ public abstract class LiveTests(LiveServer live)
         var address = keyspace.Types.Single(t => t.Name == "address");
         await live.Run(DdlBuilder.AddField(address, "Floor", CqlType.Of("int")));
         await live.Run(DdlBuilder.RenameField(address, "zip", "code"));
-        await live.Run(DdlBuilder.AlterOptions(view, "it's sorted", 0));
+        await live.Run(DdlBuilder.AlterOptions(view, view with { Comment = "it's sorted", Options = view.Options with { GcGraceSeconds = 5000 } }));
         var altered = await live.Session.ReadSchemaAsync();
         Assert.Equal(["street", "code", "Floor"], altered.Type(live.Keyspace, "address")!.Fields.Select(f => f.Name));
-        Assert.Equal("it's sorted", altered.Table(live.Keyspace, "by_size")!.Comment);
+        Assert.Equal(("it's sorted", 5000), (altered.Table(live.Keyspace, "by_size")!.Comment, altered.Table(live.Keyspace, "by_size")!.Options.GcGraceSeconds));
         var places = await live.Run("SELECT places FROM shops");
         Assert.Contains("code: 5", CqlValue.ToDisplay(places.Rows[0][0], places.Columns[0].Type));
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => live.Run(DdlBuilder.CreateTable(shops)));
         Assert.Contains("exist", CqlErrors.Describe(error));
+    }
+
+    [Fact]
+    public async Task Every_storage_option_offered_is_accepted_and_read_back()
+    {
+        var server = live.Session.Server;
+        await live.Run("CREATE TABLE stored (id int PRIMARY KEY, v int)");
+        async Task<TableInfo> Alter(Func<TableOptions, TableOptions> change)
+        {
+            var before = await Table("stored");
+            await live.Run(DdlBuilder.AlterOptions(before, before with { Options = change(before.Options) }));
+            return await Table("stored");
+        }
+        var original = (await Table("stored")).Options;
+        Assert.Contains(original.CompactionClass, server.CompactionStrategies);
+        Assert.Contains(original.CompressionClass, server.Compressors);
+        Assert.NotNull(original.GcGraceSeconds);
+        Assert.NotNull(original.BloomFilterChance);
+
+        // Each pair of settings is one the form offers for that strategy.
+        var settings = new Dictionary<string, (string, string)[]>
+        {
+            ["SizeTieredCompactionStrategy"] = [("min_threshold", "5"), ("max_threshold", "20")],
+            ["LeveledCompactionStrategy"] = [("sstable_size_in_mb", "200")],
+            ["TimeWindowCompactionStrategy"] = [("compaction_window_size", "2"), ("compaction_window_unit", "HOURS")],
+            ["UnifiedCompactionStrategy"] = [("scaling_parameters", "T4"), ("target_sstable_size", "1GiB")],
+            ["IncrementalCompactionStrategy"] = [("sstable_size_in_mb", "500"), ("space_amplification_goal", "1.5")]
+        };
+        foreach (var strategy in server.CompactionStrategies)
+        {
+            var map = settings[strategy].Append(("class", strategy)).ToDictionary(s => s.Item1, s => s.Item2);
+            var read = (await Alter(o => o with { Compaction = map })).Options;
+            Assert.Equal(strategy, read.CompactionClass);
+            foreach (var (key, value) in settings[strategy]) Assert.Equal(value, read.Compaction[key]);
+        }
+        var name = server.IsScylla ? "sstable_compression" : "class";
+        foreach (var compressor in server.Compressors)
+        {
+            var read = (await Alter(o => o with { Compression = new Dictionary<string, string> { [name] = compressor, ["chunk_length_in_kb"] = "32" } })).Options;
+            Assert.Equal((compressor, "32"), (read.CompressionClass, read.Compression["chunk_length_in_kb"]));
+        }
+        var off = server.IsScylla ? new Dictionary<string, string> { [name] = "" } : new Dictionary<string, string> { ["enabled"] = "false" };
+        Assert.Null((await Alter(o => o with { Compression = off })).Options.CompressionClass);
+
+        var last = await Alter(o => o with { Caching = new Dictionary<string, string>(o.Caching) { ["keys"] = "NONE", ["rows_per_partition"] = "10" }, GcGraceSeconds = 60, BloomFilterChance = 0.05 });
+        Assert.Equal(("NONE", "10", 60, 0.05), (last.Options.Caching["keys"], last.Options.Caching["rows_per_partition"], last.Options.GcGraceSeconds, last.Options.BloomFilterChance));
+
+        // What was read can be used to create another table.
+        await live.Run(DdlBuilder.CreateTable(last with { Name = "stored_again", Options = last.Options with { Compression = off } }));
+        Assert.Equal(last.Options.Compaction, (await Table("stored_again")).Options.Compaction);
     }
 
     [Fact]

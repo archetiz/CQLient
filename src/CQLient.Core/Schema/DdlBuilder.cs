@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using CQLient.Core.Cql;
 
@@ -50,6 +51,7 @@ public static class DdlBuilder
         if (OrderClause(table) is { } order) with.Add(order);
         if (table.Comment.Length > 0) with.Add("comment = " + CqlName.QuoteText(table.Comment));
         if (table.DefaultTtl > 0) with.Add("default_time_to_live = " + table.DefaultTtl);
+        with.AddRange(Changes(TableOptions.Empty, table.Options));
         if (with.Count > 0) text.Append(" WITH ").Append(string.Join("\n    AND ", with));
         return text.Append(';').ToString();
     }
@@ -102,10 +104,26 @@ public static class DdlBuilder
         return $"ALTER TABLE {table.QualifiedName} RENAME {CqlName.Quote(from)} TO {CqlName.Quote(to)};";
     }
 
-    /// <param name="ttl">Ignored for views, whose rows expire with those of their table.</param>
-    public static string AlterOptions(TableInfo table, string comment, int ttl) => table.IsView
-        ? $"ALTER MATERIALIZED VIEW {table.QualifiedName} WITH comment = {CqlName.QuoteText(comment)};"
-        : $"ALTER TABLE {table.QualifiedName} WITH comment = {CqlName.QuoteText(comment)} AND default_time_to_live = {ttl};";
+    /// <summary>Sets only what differs. A view's TTL is ignored: its rows expire with those of their table.</summary>
+    public static string AlterOptions(TableInfo table, TableInfo changed)
+    {
+        var with = new List<string>();
+        if (changed.Comment != table.Comment) with.Add("comment = " + CqlName.QuoteText(changed.Comment));
+        if (changed.DefaultTtl != table.DefaultTtl && !table.IsView) with.Add("default_time_to_live = " + changed.DefaultTtl);
+        with.AddRange(Changes(table.Options, changed.Options));
+        if (with.Count == 0) throw new FormatException("Nothing has been changed yet.");
+        return $"ALTER {(table.IsView ? "MATERIALIZED VIEW" : "TABLE")} {table.QualifiedName} WITH {string.Join("\n    AND ", with)};";
+    }
+
+    /// <summary>The server replaces each map as a whole, so a changed one is written in full. An empty one cannot be written and means no change.</summary>
+    private static IEnumerable<string> Changes(TableOptions from, TableOptions to)
+    {
+        foreach (var (name, old, map) in new[] { ("compaction", from.Compaction, to.Compaction), ("compression", from.Compression, to.Compression), ("caching", from.Caching, to.Caching) })
+            if (map.Count > 0 && (map.Count != old.Count || map.Any(o => old.GetValueOrDefault(o.Key) != o.Value)))
+                yield return $"{name} = {{{string.Join(", ", map.Select(o => $"{CqlName.QuoteText(o.Key)}: {CqlName.QuoteText(o.Value)}"))}}}";
+        if (to.GcGraceSeconds is { } grace && grace != from.GcGraceSeconds) yield return "gc_grace_seconds = " + grace;
+        if (to.BloomFilterChance is { } chance && chance != from.BloomFilterChance) yield return "bloom_filter_fp_chance = " + chance.ToString(CultureInfo.InvariantCulture);
+    }
 
     /// <param name="target">Empty for a plain index, or KEYS, VALUES, ENTRIES or FULL for collections.</param>
     public static string CreateIndex(TableInfo table, string name, string column, string target)
@@ -147,7 +165,7 @@ public static class DdlBuilder
     public static string Truncate(TableInfo table) => $"TRUNCATE {table.QualifiedName};";
 
     /// <summary>Best-effort DDL for servers without DESCRIBE support.</summary>
-    public static string Describe(TableInfo t) => !t.IsView ? CreateTable(t)
+    public static string Describe(TableInfo t) => !t.IsView ? CreateTable(t with { Options = TableOptions.Empty })
         : $"CREATE MATERIALIZED VIEW {t.QualifiedName} AS\n    SELECT {string.Join(", ", t.Columns.Select(c => CqlName.Quote(c.Name)))}\n"
           + $"    FROM {CqlName.Quote(t.Keyspace, t.BaseTable!)}\n    WHERE {t.WhereClause}\n    PRIMARY KEY ({KeyClause(t)}){(OrderClause(t) is { } order ? "\n    WITH " + order : "")};";
 

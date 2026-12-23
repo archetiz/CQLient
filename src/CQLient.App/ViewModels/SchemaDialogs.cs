@@ -155,6 +155,7 @@ public sealed partial class TableDialogVm : CqlDialogVm
     {
         _keyspace = keyspace;
         Types = TypeSuggestions.For(keyspace);
+        Storage = new(null, connection.Session!.Server, false, Refresh);
         Columns.Add(new(Refresh) { Name = "id", Type = "uuid", Role = ColumnRole.PartitionKey });
         Columns.Add(new(Refresh));
         Refresh();
@@ -163,6 +164,7 @@ public sealed partial class TableDialogVm : CqlDialogVm
     public override double Width => 720;
     public IReadOnlyList<string> Types { get; }
     public ObservableCollection<ColumnDraft> Columns { get; } = [];
+    public StorageVm Storage { get; }
     [ObservableProperty] private string _name = "";
     [ObservableProperty] private string _comment = "";
     [ObservableProperty] private string _ttl = "";
@@ -184,7 +186,7 @@ public sealed partial class TableDialogVm : CqlDialogVm
             ColumnRole.ClusteringAsc or ColumnRole.ClusteringDesc => ColumnKind.Clustering,
             ColumnRole.Static => ColumnKind.Static,
             _ => ColumnKind.Regular
-        }, 0, c.Role == ColumnRole.ClusteringDesc)).ToArray()) { Comment = Comment, DefaultTtl = ttl });
+        }, 0, c.Role == ColumnRole.ClusteringDesc)).ToArray()) { Comment = Comment, DefaultTtl = ttl, Options = Storage.Build() });
     }
 }
 
@@ -329,14 +331,21 @@ public sealed partial class TableOptionsVm : CqlDialogVm
     public TableOptionsVm(ConnectionVm connection, TableInfo table) : base(connection, $"Options of {table.Name}", "Alter")
     {
         (_table, _comment, _ttl) = (table, table.Comment, table.DefaultTtl.ToString());
+        Storage = new(table.Options, connection.Session!.Server, table.IsView, Refresh);
         Refresh();
     }
     /// <summary>The server does not accept a default TTL for views.</summary>
     public bool HasTtl => !_table.IsView;
+    public StorageVm Storage { get; }
+    public override double Width => 620;
     [ObservableProperty] private string _comment;
     [ObservableProperty] private string _ttl;
     protected override string BuildPreview() =>
-        DdlBuilder.AlterOptions(_table, Comment, int.TryParse(Ttl, out var t) && t >= 0 ? t : throw new FormatException("Default TTL must be a number of seconds."));
+        DdlBuilder.AlterOptions(_table, _table with
+    {
+        Comment = Comment, DefaultTtl = int.TryParse(Ttl, out var t) && t >= 0 ? t : throw new FormatException("Default TTL must be a number of seconds."),
+        Options = Storage.Build()
+    });
 }
 
 public sealed partial class IndexDialogVm : CqlDialogVm

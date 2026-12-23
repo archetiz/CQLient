@@ -264,6 +264,61 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task Storage_options_send_only_changes_and_keep_what_is_not_shown()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        var create = new TableDialogVm(w.Connection, w.Connection.Schema.Keyspace(w.Keyspace)!) { Name = "made" };
+        create.Columns[1].Name = "x";
+        Assert.DoesNotContain("WITH", create.Preview);
+        create.Storage.Compaction = "TimeWindowCompactionStrategy";
+        Assert.Contains("WITH compaction = {'class': 'TimeWindowCompactionStrategy'};", create.Preview);
+        create.Storage.Settings.Single(s => s.Key == "compaction_window_unit").Value = "HOURS";
+        create.Storage.Compression = StorageVm.None;
+        Assert.Contains("WITH compaction = {'class': 'TimeWindowCompactionStrategy', 'compaction_window_unit': 'HOURS'}\n    AND compression = {'sstable_compression': ''};", create.Preview);
+
+        var table = w.Table("readings") with
+        {
+            Options = new(new Dictionary<string, string> { ["class"] = "org.apache.LeveledCompactionStrategy", ["tombstone_threshold"] = "0.3" },
+                new Dictionary<string, string> { ["class"] = "org.apache.ZstdCompressor", ["compression_level"] = "5" },
+                new Dictionary<string, string> { ["keys"] = "ALL", ["rows_per_partition"] = "NONE" }, 864000, 0.01)
+        };
+        var options = new TableOptionsVm(w.Connection, table);
+        var storage = options.Storage;
+        Assert.Contains("Nothing", options.Hint);
+        void Expect(string clause) => Assert.Equal($"ALTER TABLE demo.readings WITH {clause};", options.Preview);
+
+        storage.Settings.Single().Value = "200";
+        Expect("compaction = {'class': 'org.apache.LeveledCompactionStrategy', 'tombstone_threshold': '0.3', 'sstable_size_in_mb': '200'}");
+        storage.Compaction = "IncrementalCompactionStrategy";
+        Expect("compaction = {'class': 'IncrementalCompactionStrategy'}");
+        storage.Compaction = "LeveledCompactionStrategy"; // back to what it was
+        Assert.Contains("Nothing", options.Hint);
+        storage.Chunk = "64";
+        Expect("compression = {'class': 'org.apache.ZstdCompressor', 'compression_level': '5', 'chunk_length_in_kb': '64'}");
+        storage.Compression = "LZ4Compressor";
+        Expect("compression = {'sstable_compression': 'LZ4Compressor'}");
+        storage.Compression = "ZstdCompressor";
+        (storage.CachedRows, storage.GcGrace) = ("100", "0");
+        Expect("caching = {'keys': 'ALL', 'rows_per_partition': '100'}\n    AND gc_grace_seconds = 0");
+        foreach (var (rows, grace, bloom) in new[] { ("some", "1", "0.1"), ("ALL", "-1", "0.1"), ("ALL", "1", "0"), ("ALL", "1", "0,1") })
+        {
+            (storage.CachedRows, storage.GcGrace, storage.BloomFilter) = (rows, grace, bloom);
+            Assert.Null(options.Preview);
+        }
+
+        var view = new TableOptionsVm(w.Connection, table with { BaseTable = "people" });
+        view.Storage.GcGrace = "0";
+        Assert.Contains("at least 1", view.Hint);
+        view.Storage.GcGrace = "60";
+        Assert.Equal("ALTER MATERIALIZED VIEW demo.readings WITH gc_grace_seconds = 60;", view.Preview);
+
+        // Uncompressed data stays so until something else is chosen.
+        var plain = new TableOptionsVm(w.Connection, table with { Options = table.Options with { Compression = new Dictionary<string, string>() } });
+        Assert.Equal((StorageVm.None, false), (plain.Storage.Compression, plain.Storage.HasChunk));
+        Assert.Contains("Nothing", plain.Hint);
+    }
+
+    [AvaloniaFact]
     public async Task System_tables_are_read_only_and_tree_filter_finds_tables()
     {
         await using var w = await Workspace.ConnectedAsync();

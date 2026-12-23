@@ -104,8 +104,28 @@ public class DataTests
         }
 
         var table = new TableInfo("ks", "t", []);
-        Assert.Equal("ALTER TABLE ks.t WITH comment = 'it''s' AND default_time_to_live = 60;", DdlBuilder.AlterOptions(table, "it's", 60));
-        Assert.Equal("ALTER MATERIALIZED VIEW ks.t WITH comment = 'it''s';", DdlBuilder.AlterOptions(table with { BaseTable = "b" }, "it's", 60));
+        Assert.Equal("ALTER TABLE ks.t WITH comment = 'it''s' AND default_time_to_live = 60;", DdlBuilder.AlterOptions(table, table with { Comment = "it's", DefaultTtl = 60 }).Replace("\n   ", ""));
+        Assert.Equal("ALTER MATERIALIZED VIEW ks.t WITH comment = 'it''s';", DdlBuilder.AlterOptions(table with { BaseTable = "b" }, table with { Comment = "it's", DefaultTtl = 60 }));
+    }
+
+    [Fact]
+    public void Only_changed_options_are_written()
+    {
+        Dictionary<string, string> Map(params string[] pairs) => pairs.Select(p => p.Split('=')).ToDictionary(p => p[0], p => p[1]);
+        var table = new TableInfo("ks", "t", [Col("id", "int", ColumnKind.PartitionKey)])
+        {
+            Comment = "c", DefaultTtl = 5, Options = new(Map("class=a.b.LeveledCompactionStrategy", "x=1"), Map("sstable_compression=a.ZstdCompressor"), Map("keys=ALL"), 10, 0.01)
+        };
+        Assert.Equal(("LeveledCompactionStrategy", "ZstdCompressor"), (table.Options.CompactionClass, table.Options.CompressionClass));
+        Assert.Null((table.Options with { Compression = Map("enabled=false") }).CompressionClass);
+        Assert.Null((table.Options with { Compression = Map() }).CompressionClass);
+
+        string Alter(TableOptions options) => DdlBuilder.AlterOptions(table, table with { Options = options });
+        Assert.Throws<FormatException>(() => Alter(table.Options with { Caching = Map("keys=ALL") })); // equal content
+        Assert.Equal("ALTER TABLE ks.t WITH caching = {'keys': 'it''s'};", Alter(table.Options with { Caching = Map("keys=it's") }));
+        Assert.Equal("ALTER TABLE ks.t WITH gc_grace_seconds = 0\n    AND bloom_filter_fp_chance = 0.1;", Alter(table.Options with { GcGraceSeconds = 0, BloomFilterChance = 0.1 }));
+        Assert.Contains("compaction = {'class': 'a.b.LeveledCompactionStrategy', 'x': '1'}", DdlBuilder.CreateTable(table));
+        Assert.DoesNotContain("compaction", DdlBuilder.Describe(table));
     }
 
     [Fact]

@@ -137,6 +137,7 @@
           <TextBlock Classes="label" Grid.Column="2" Text="Default TTL (seconds)" />
           <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding Ttl}" PlaceholderText="none" />
         </Grid>
+        <Expander Header="More options" HorizontalAlignment="Stretch" Margin="0,8,0,0"><ContentControl Content="{Binding Storage}" /></Expander>
       </StackPanel>
     </DataTemplate>
 
@@ -218,12 +219,53 @@
       <StackPanel Classes="form"><TextBlock Classes="label" Text="New name" /><TextBox Text="{Binding Name}" /></StackPanel>
     </DataTemplate>
 
+    <DataTemplate DataType="vm:StorageVm">
+      <StackPanel Classes="form">
+        <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,6,Auto">
+          <TextBlock Classes="label" Text="Compaction" />
+          <ComboBox Grid.Row="2" ItemsSource="{Binding Compactions}" SelectedItem="{Binding Compaction}" HorizontalAlignment="Stretch" />
+          <TextBlock Classes="label" Grid.Column="2" Text="Compression" />
+          <ComboBox Grid.Row="2" Grid.Column="2" ItemsSource="{Binding Compressions}" SelectedItem="{Binding Compression}" HorizontalAlignment="Stretch" />
+        </Grid>
+        <Grid ColumnDefinitions="*,12,*">
+          <ItemsControl ItemsSource="{Binding Settings}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:StorageSetting">
+                <StackPanel Spacing="6" Margin="0,6,0,0">
+                  <TextBlock Classes="label" Text="{Binding Label}" />
+                  <TextBox Text="{Binding Value}" PlaceholderText="server default" IsVisible="{Binding IsTyped}" />
+                  <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Value}" HorizontalAlignment="Stretch" IsVisible="{Binding !IsTyped}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Grid.Column="2" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding HasChunk}">
+            <TextBlock Classes="label" Text="Chunk size (KB, a power of 2)" />
+            <TextBox Text="{Binding Chunk}" PlaceholderText="server default" />
+          </StackPanel>
+        </Grid>
+        <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,6,Auto,12,Auto,6,Auto" Margin="0,6,0,0">
+          <TextBlock Classes="label" Text="Cache keys" />
+          <ComboBox Grid.Row="2" ItemsSource="{Binding CachedKeyChoices}" SelectedItem="{Binding CachedKeys}" HorizontalAlignment="Stretch" />
+          <TextBlock Classes="label" Grid.Column="2" Text="Cached rows per partition" />
+          <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding CachedRows}" PlaceholderText="ALL, NONE or a number" />
+          <TextBlock Classes="label" Grid.Row="4" Text="Grace period for deletions (seconds)" />
+          <TextBox Grid.Row="6" Text="{Binding GcGrace}" PlaceholderText="server default"
+                   ToolTip.Tip="gc_grace_seconds: how long deletions are remembered. Repair the table more often than this, or deleted rows can come back." />
+          <TextBlock Classes="label" Grid.Row="4" Grid.Column="2" Text="Bloom filter false positives (0 to 1)" />
+          <TextBox Grid.Row="6" Grid.Column="2" Text="{Binding BloomFilter}" PlaceholderText="server default"
+                   ToolTip.Tip="bloom_filter_fp_chance: lower values use more memory and save disk reads." />
+        </Grid>
+      </StackPanel>
+    </DataTemplate>
+
     <DataTemplate DataType="vm:TableOptionsVm">
       <StackPanel Classes="form">
         <TextBlock Classes="label" Text="Comment" />
         <TextBox Text="{Binding Comment}" />
         <TextBlock Classes="label" Text="Default TTL in seconds (0 for none)" IsVisible="{Binding HasTtl}" />
         <TextBox Text="{Binding Ttl}" IsVisible="{Binding HasTtl}" />
+        <ContentControl Content="{Binding Storage}" Margin="0,6,0,0" />
       </StackPanel>
     </DataTemplate>
 
@@ -264,7 +306,8 @@
   </Window.DataTemplates>
 
   <Grid RowDefinitions="*,Auto,Auto,Auto" Margin="18">
-    <ScrollViewer><ContentControl Content="{Binding}" Name="Body" /></ScrollViewer>
+    <!-- The scroll bar goes in the window's margin, so it does not cover the form. -->
+    <ScrollViewer Margin="0,0,-14,0"><ContentControl Content="{Binding}" Name="Body" Margin="0,0,14,0" /></ScrollViewer>
     <StackPanel Grid.Row="1" IsVisible="{Binding HasPreview}" Margin="0,12,0,0" Spacing="6">
       <TextBlock Classes="label" Text="CQL to run" />
       <TextBox Classes="code" Text="{Binding Preview, Mode=OneWay}" MinHeight="70" MaxHeight="190" PlaceholderText="{Binding Hint}" />

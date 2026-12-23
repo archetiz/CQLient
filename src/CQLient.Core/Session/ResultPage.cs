@@ -32,5 +32,13 @@ public sealed record TraceInfo(Guid Id, string Coordinator, TimeSpan? Duration, 
 public sealed record ServerInfo(string Product, string Version, string ClusterName, IReadOnlyList<string> Datacenters)
 {
     public bool IsScylla => Product == "ScyllaDB";
+    private int Major => int.TryParse(Version.Split('.')[0], out var n) ? n : 0;
+
+    public IReadOnlyList<string> CompactionStrategies => IsScylla
+        ? ["IncrementalCompactionStrategy", "SizeTieredCompactionStrategy", "LeveledCompactionStrategy", "TimeWindowCompactionStrategy"]
+        : [.. Major >= 5 ? ["UnifiedCompactionStrategy"] : Array.Empty<string>(), "SizeTieredCompactionStrategy", "LeveledCompactionStrategy", "TimeWindowCompactionStrategy"];
+    public IReadOnlyList<string> Compressors => IsScylla
+        ? ["LZ4WithDictsCompressor", "ZstdWithDictsCompressor", "LZ4Compressor", "ZstdCompressor", "SnappyCompressor", "DeflateCompressor"]
+        : ["LZ4Compressor", .. Major >= 4 ? ["ZstdCompressor"] : Array.Empty<string>(), "SnappyCompressor", "DeflateCompressor"];
     public override string ToString() => $"{Product} {Version}";
 }

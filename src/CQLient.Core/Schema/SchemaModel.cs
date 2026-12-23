@@ -9,10 +9,27 @@ public sealed record ColumnInfo(string Name, CqlType Type, ColumnKind Kind, int 
     public bool IsKey => Kind is ColumnKind.PartitionKey or ColumnKind.Clustering;
 }
 
+/// <summary>How a table or view is stored, as the server reports it: each map holds option names and values.</summary>
+public sealed record TableOptions(IReadOnlyDictionary<string, string> Compaction, IReadOnlyDictionary<string, string> Compression,
+    IReadOnlyDictionary<string, string> Caching, int? GcGraceSeconds = null, double? BloomFilterChance = null)
+{
+    private static readonly Dictionary<string, string> Nothing = [];
+    public static readonly TableOptions Empty = new(Nothing, Nothing, Nothing);
+
+    /// <summary>The strategy without its Java package.</summary>
+    public string? CompactionClass => Short(Compaction.GetValueOrDefault("class"));
+    /// <summary>The compressor without its Java package, or null when data is not compressed. ScyllaDB has a name of its own for this option.</summary>
+    public string? CompressionClass => Compression.GetValueOrDefault("enabled") == "false" ? null
+        : Short(Compression.GetValueOrDefault("sstable_compression") ?? Compression.GetValueOrDefault("class"));
+
+    private static string? Short(string? name) => string.IsNullOrEmpty(name) ? null : name[(name.LastIndexOf('.') + 1)..];
+}
+
 public sealed record TableInfo(string Keyspace, string Name, IReadOnlyList<ColumnInfo> Columns)
 {
     public string Comment { get; init; } = "";
     public int DefaultTtl { get; init; }
+    public TableOptions Options { get; init; } = TableOptions.Empty;
     /// <summary>Set only for materialized views.</summary>
     public string? BaseTable { get; init; }
     public string WhereClause { get; init; } = "";

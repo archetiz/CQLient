@@ -10,9 +10,9 @@ internal static class SchemaReader
     {
         Task<List<object?[]>> Read(string columns, string table) => ReadAll(session, $"SELECT {columns} FROM system_schema.{table}", ct);
         var keyspaces = Read("keyspace_name, replication, durable_writes", "keyspaces");
-        var tables = Read("keyspace_name, table_name, comment, default_time_to_live", "tables");
+        var tables = Read("keyspace_name, table_name, comment, default_time_to_live, compaction, compression, caching, gc_grace_seconds, bloom_filter_fp_chance", "tables");
         var columns = Read("keyspace_name, table_name, column_name, type, kind, position, clustering_order", "columns");
-        var views = Read("keyspace_name, view_name, base_table_name, where_clause, comment, default_time_to_live", "views");
+        var views = Read("keyspace_name, view_name, base_table_name, where_clause, comment, default_time_to_live, compaction, compression, caching, gc_grace_seconds, bloom_filter_fp_chance", "views");
         var indexes = Read("keyspace_name, table_name, index_name, kind, options", "indexes");
         var types = Read("keyspace_name, type_name, field_names, field_types", "types");
         await Task.WhenAll(keyspaces, tables, columns, views, indexes, types).ConfigureAwait(false);
@@ -34,14 +34,14 @@ internal static class SchemaReader
 
         var tablesOf = tables.Result.Select(r => new TableInfo(S(r[0]), S(r[1]), Columns(S(r[0]), S(r[1])))
         {
-            Comment = S(r[2]), DefaultTtl = r[3] is int ttl ? ttl : 0, Indexes = indexesOf[(S(r[0]), S(r[1]))].ToArray()
+            Comment = S(r[2]), DefaultTtl = r[3] is int ttl ? ttl : 0, Options = Options(r, 4), Indexes = indexesOf[(S(r[0]), S(r[1]))].ToArray()
         }).OrderBy(t => t.Name).ToLookup(t => t.Keyspace);
 
         // ScyllaDB implements each global index as a view named <index>_index; showing those would be noise.
         var backing = indexes.Result.Select(r => (S(r[0]), S(r[2]) + "_index")).ToHashSet();
         var viewsOf = views.Result.Where(r => !backing.Contains((S(r[0]), S(r[1])))).Select(r => new TableInfo(S(r[0]), S(r[1]), Columns(S(r[0]), S(r[1])))
         {
-            BaseTable = S(r[2]), WhereClause = S(r[3]), Comment = S(r[4]), DefaultTtl = r[5] is int ttl ? ttl : 0
+            BaseTable = S(r[2]), WhereClause = S(r[3]), Comment = S(r[4]), DefaultTtl = r[5] is int ttl ? ttl : 0, Options = Options(r, 6)
         }).OrderBy(t => t.Name).ToLookup(t => t.Keyspace);
 
         var typesOf = types.Result.Select(r => new TypeInfo(S(r[0]), S(r[1]),
@@ -59,6 +59,10 @@ internal static class SchemaReader
         await foreach (var page in session.ExecutePagesAsync(new(cql) { PageSize = 2000 }, ct).ConfigureAwait(false)) rows.AddRange(page.Rows);
         return rows;
     }
+
+    /// <param name="first">Where the storage columns begin.</param>
+    private static TableOptions Options(object?[] row, int first) =>
+        new(Map(row[first]), Map(row[first + 1]), Map(row[first + 2]), row[first + 3] as int?, row[first + 4] as double?);
 
     private static string S(object? value) => value as string ?? "";
     private static IEnumerable<string> Items(object? value) => value is CqlSequence s ? s.Items.Select(S) : [];

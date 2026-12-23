@@ -123,6 +123,7 @@ public class RenderTests
         var draft = new TableDialogVm(w.Connection, ks) { Name = "orders" };
         draft.Columns[1].Name = "total";
         TypeInfo place = new(w.Keyspace, "place", [("street", CqlType.Of("text"))]);
+        draft.Storage.Compaction = "TimeWindowCompactionStrategy";
         DialogVm[] dialogs =
         [
             new ConnectionDialogVm(null, new NoSecrets()), new KeyspaceDialogVm(w.Connection) { Name = "shop" }, draft, new TypeDialogVm(w.Connection, ks),
@@ -137,6 +138,11 @@ public class RenderTests
             var window = new DialogWindow { DataContext = vm };
             window.Show();
             await Capture(window, "dialog-" + vm.GetType().Name);
+            if (window.GetVisualDescendants().OfType<Expander>().FirstOrDefault() is { } more)
+            {
+                more.IsExpanded = true;
+                await Capture(window, $"dialog-{vm.GetType().Name}-more");
+            }
             Assert.True(window.Bounds.Height > 80, vm.GetType().Name);
             window.Close();
         }
