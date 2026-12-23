@@ -76,12 +76,12 @@
       <TabItem Header="Chart"><v:ChartView DataContext="{Binding Chart}" /></TabItem>
       <TabItem Header="Structure">
         <DockPanel>
-          <Border Classes="bar" DockPanel.Dock="Top" IsVisible="{Binding CanAlter}">
+          <Border Classes="bar" DockPanel.Dock="Top" IsVisible="{Binding CanEditOptions}">
             <WrapPanel ItemSpacing="6">
-              <Button Content="Add column…" Command="{Binding AddColumnCommand}" />
-              <Button Content="New index…" Command="{Binding CreateIndexCommand}" />
-              <Button Content="New materialized view…" Command="{Binding CreateViewCommand}" IsEnabled="{Binding CanCreateView}" />
-              <Button Content="Table options…" Command="{Binding EditOptionsCommand}" />
+              <Button Content="Add column…" Command="{Binding AddColumnCommand}" IsVisible="{Binding CanAlter}" />
+              <Button Content="New index…" Command="{Binding CreateIndexCommand}" IsVisible="{Binding CanAlter}" />
+              <Button Content="New materialized view…" Command="{Binding CreateViewCommand}" IsVisible="{Binding CanAlter}" IsEnabled="{Binding CanCreateView}" />
+              <Button Content="{Binding OptionsLabel}" Command="{Binding EditOptionsCommand}" />
             </WrapPanel>
           </Border>
           <ScrollViewer Background="{DynamicResource Surface}">

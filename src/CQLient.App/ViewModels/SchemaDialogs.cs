@@ -263,6 +263,36 @@ public sealed partial class TypeDialogVm : CqlDialogVm
         DdlBuilder.CreateType(new TypeInfo(_keyspace.Name, Name.Trim(), Fields.Select(f => (f.Name.Trim(), ParseType(f.Type))).ToArray()));
 }
 
+public sealed partial class AddFieldVm : CqlDialogVm
+{
+    private readonly TypeInfo _type;
+    public AddFieldVm(ConnectionVm connection, TypeInfo type) : base(connection, $"Add field to {type.Name}", "Add")
+    {
+        _type = type;
+        // A type cannot contain itself.
+        var keyspace = connection.Schema.Keyspace(type.Keyspace);
+        Types = TypeSuggestions.For(keyspace is null ? null : keyspace with { Types = keyspace.Types.Where(t => t.Name != type.Name).ToArray() });
+        Refresh();
+    }
+    public IReadOnlyList<string> Types { get; }
+    [ObservableProperty] private string _name = "";
+    [ObservableProperty] private string _fieldType = "text";
+    protected override string BuildPreview() => DdlBuilder.AddField(_type, Name.Trim(), ParseType(FieldType));
+}
+
+public sealed partial class RenameFieldVm : CqlDialogVm
+{
+    private readonly TypeInfo _type;
+    private readonly string _field;
+    public RenameFieldVm(ConnectionVm connection, TypeInfo type, string field) : base(connection, $"Rename field {field}", "Rename")
+    {
+        (_type, _field, _name) = (type, field, field);
+        Refresh();
+    }
+    [ObservableProperty] private string _name;
+    protected override string BuildPreview() => Name.Trim() == _field ? throw new FormatException("Enter a new name.") : DdlBuilder.RenameField(_type, _field, Name.Trim());
+}
+
 public sealed partial class AddColumnVm : CqlDialogVm
 {
     private readonly TableInfo _table;
@@ -301,6 +331,8 @@ public sealed partial class TableOptionsVm : CqlDialogVm
         (_table, _comment, _ttl) = (table, table.Comment, table.DefaultTtl.ToString());
         Refresh();
     }
+    /// <summary>The server does not accept a default TTL for views.</summary>
+    public bool HasTtl => !_table.IsView;
     [ObservableProperty] private string _comment;
     [ObservableProperty] private string _ttl;
     protected override string BuildPreview() =>

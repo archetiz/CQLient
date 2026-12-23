@@ -190,6 +190,20 @@
       </StackPanel>
     </DataTemplate>
 
+    <DataTemplate DataType="vm:AddFieldVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Field name" />
+        <TextBox Text="{Binding Name}" />
+        <TextBlock Classes="label" Text="Type" />
+        <AutoCompleteBox Text="{Binding FieldType}" ItemsSource="{Binding Types}" FilterMode="Contains" MinimumPrefixLength="0" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="A field cannot be removed again, and its type cannot be changed. In existing values it is null." />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:RenameFieldVm">
+      <StackPanel Classes="form"><TextBlock Classes="label" Text="New name" /><TextBox Text="{Binding Name}" /></StackPanel>
+    </DataTemplate>
+
     <DataTemplate DataType="vm:AddColumnVm">
       <StackPanel Classes="form">
         <TextBlock Classes="label" Text="Column name" />
@@ -208,8 +222,8 @@
       <StackPanel Classes="form">
         <TextBlock Classes="label" Text="Comment" />
         <TextBox Text="{Binding Comment}" />
-        <TextBlock Classes="label" Text="Default TTL in seconds (0 for none)" />
-        <TextBox Text="{Binding Ttl}" />
+        <TextBlock Classes="label" Text="Default TTL in seconds (0 for none)" IsVisible="{Binding HasTtl}" />
+        <TextBox Text="{Binding Ttl}" IsVisible="{Binding HasTtl}" />
       </StackPanel>
     </DataTemplate>
 

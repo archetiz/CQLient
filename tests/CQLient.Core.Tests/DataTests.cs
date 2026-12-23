@@ -92,6 +92,23 @@ public class DataTests
     }
 
     [Fact]
+    public void Types_and_views_are_altered()
+    {
+        var type = new TypeInfo("ks", "Addr", [("street", CqlType.Of("text")), ("zip", CqlType.Of("int"))]);
+        Assert.Equal("ALTER TYPE ks.\"Addr\" ADD \"Floor\" int;", DdlBuilder.AddField(type, "Floor", CqlType.Of("int")));
+        Assert.Equal("ALTER TYPE ks.\"Addr\" RENAME zip TO \"order\";", DdlBuilder.RenameField(type, "zip", "order"));
+        foreach (var name in new[] { "", "street" })
+        {
+            Assert.Throws<FormatException>(() => DdlBuilder.AddField(type, name, CqlType.Of("int")));
+            Assert.Throws<FormatException>(() => DdlBuilder.RenameField(type, "zip", name));
+        }
+
+        var table = new TableInfo("ks", "t", []);
+        Assert.Equal("ALTER TABLE ks.t WITH comment = 'it''s' AND default_time_to_live = 60;", DdlBuilder.AlterOptions(table, "it's", 60));
+        Assert.Equal("ALTER MATERIALIZED VIEW ks.t WITH comment = 'it''s';", DdlBuilder.AlterOptions(table with { BaseTable = "b" }, "it's", 60));
+    }
+
+    [Fact]
     public void Create_view_renders_and_checks_its_key()
     {
         ColumnInfo id = Col("id", "int", ColumnKind.PartitionKey), at = Col("At", "int", ColumnKind.Clustering), name = Col("name", "text", ColumnKind.Regular),

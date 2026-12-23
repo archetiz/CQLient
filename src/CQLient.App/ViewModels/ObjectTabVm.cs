@@ -29,8 +29,12 @@ public abstract partial class ObjectTabVm : TabVm
     [ObservableProperty] private IReadOnlyList<ObjectDetail> _details = [];
     [ObservableProperty] private IReadOnlyList<ObjectLink> _links = [];
     [ObservableProperty] private string _ddl = "";
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(DropCommand))] private bool _exists;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanEditFields)), NotifyCanExecuteChangedFor(nameof(DropCommand))] private bool _exists;
     private bool CanDrop => Exists && !KeyspaceInfo.IsSystemName(Keyspace);
+
+    /// <summary>Whether <see cref="Details"/> are fields that can be added to and renamed.</summary>
+    public bool CanEditFields => HasFields && CanDrop;
+    protected virtual bool HasFields => false;
 
     /// <returns>False when the schema no longer has this object.</returns>
     protected abstract bool ReadSchema();
@@ -51,6 +55,8 @@ public abstract partial class ObjectTabVm : TabVm
     [RelayCommand] private Task CopyDdlAsync() => Dialogs.CopyAsync(Ddl);
     [RelayCommand(CanExecute = nameof(CanDrop))] private Task DropAsync() => DropObjectAsync();
     protected abstract Task DropObjectAsync();
+    [RelayCommand] protected virtual Task AddFieldAsync() => Task.CompletedTask;
+    [RelayCommand] protected virtual Task RenameFieldAsync(ObjectDetail field) => Task.CompletedTask;
 }
 
 public sealed class TypeTabVm(MainVm main, ConnectionVm connection, string keyspace, string name) : ObjectTabVm(main, connection, keyspace, name)
@@ -60,8 +66,13 @@ public sealed class TypeTabVm(MainVm main, ConnectionVm connection, string keysp
     public override string LinksHeading => "Used by";
     public override string NoLinks => "No table, view or type uses this type";
     protected override string CqlKind => "TYPE";
+    protected override bool HasFields => true;
     public override SavedTab Capture() => new SavedTypeTab(SavedConnection, Keyspace, Name);
     protected override Task DropObjectAsync() => Main.DropTypeAsync(Connection, Keyspace, Name);
+    protected override Task AddFieldAsync() => ShowAsync(type => new AddFieldVm(Connection, type));
+    protected override Task RenameFieldAsync(ObjectDetail field) => ShowAsync(type => new RenameFieldVm(Connection, type, field.Name));
+    private Task ShowAsync(Func<TypeInfo, DialogVm> dialog) =>
+        Connection.Schema.Type(Keyspace, Name) is { } type ? Dialogs.ShowAsync(dialog(type)) : Task.CompletedTask;
 
     protected override bool ReadSchema()
     {

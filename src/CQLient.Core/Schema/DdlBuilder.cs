@@ -102,8 +102,10 @@ public static class DdlBuilder
         return $"ALTER TABLE {table.QualifiedName} RENAME {CqlName.Quote(from)} TO {CqlName.Quote(to)};";
     }
 
-    public static string AlterOptions(TableInfo table, string comment, int ttl) =>
-        $"ALTER TABLE {table.QualifiedName} WITH comment = {CqlName.QuoteText(comment)} AND default_time_to_live = {ttl};";
+    /// <param name="ttl">Ignored for views, whose rows expire with those of their table.</param>
+    public static string AlterOptions(TableInfo table, string comment, int ttl) => table.IsView
+        ? $"ALTER MATERIALIZED VIEW {table.QualifiedName} WITH comment = {CqlName.QuoteText(comment)};"
+        : $"ALTER TABLE {table.QualifiedName} WITH comment = {CqlName.QuoteText(comment)} AND default_time_to_live = {ttl};";
 
     /// <param name="target">Empty for a plain index, or KEYS, VALUES, ENTRIES or FULL for collections.</param>
     public static string CreateIndex(TableInfo table, string name, string column, string target)
@@ -119,6 +121,24 @@ public static class DdlBuilder
         foreach (var f in type.Fields) RequireName(f.Name, "field");
         return $"CREATE TYPE {CqlName.Quote(type.Keyspace, type.Name)} (\n"
             + string.Join(",\n", type.Fields.Select(f => $"    {CqlName.Quote(f.Name)} {f.Type}")) + "\n);";
+    }
+
+    public static string AddField(TypeInfo type, string field, CqlType fieldType)
+    {
+        RequireNewField(type, field);
+        return $"ALTER TYPE {CqlName.Quote(type.Keyspace, type.Name)} ADD {CqlName.Quote(field)} {fieldType};";
+    }
+
+    public static string RenameField(TypeInfo type, string from, string to)
+    {
+        RequireNewField(type, to);
+        return $"ALTER TYPE {CqlName.Quote(type.Keyspace, type.Name)} RENAME {CqlName.Quote(from)} TO {CqlName.Quote(to)};";
+    }
+
+    private static void RequireNewField(TypeInfo type, string name)
+    {
+        RequireName(name, "field");
+        if (type.Fields.Any(f => f.Name == name)) throw new FormatException($"Field '{name}' already exists.");
     }
 
     public static string Drop(string kind, string keyspace, string? name = null) =>

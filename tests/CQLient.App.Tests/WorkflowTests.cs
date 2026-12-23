@@ -219,6 +219,51 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task Types_and_view_options_can_be_altered()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        TypeInfo place = new(w.Keyspace, "place", [("street", CqlType.Of("text"))]);
+        TableInfo view = new(w.Keyspace, "by_note", w.Table("readings").Columns) { BaseTable = "readings", Comment = "old" };
+        w.Server.Change(k => k with { Types = [.. k.Types, place], Views = [view] });
+        await w.Connection.ReloadSchemaAsync();
+        IReadOnlyList<NodeAction> Actions(NodeKind kind, string name, string keyspace, TableInfo? table = null) =>
+            w.Main.ActionsFor(new NodeVm(kind, name, w.Connection) { Keyspace = w.Connection.Schema.Keyspace(keyspace), Table = table });
+
+        await w.Main.OpenTypeAsync(w.Connection, w.Keyspace, "place");
+        var tab = Assert.IsType<TypeTabVm>(w.Main.SelectedTab);
+        Assert.True(tab.CanEditFields);
+        w.Dialogs.Answer = d =>
+        {
+            var add = Assert.IsType<AddFieldVm>(d);
+            Assert.Contains("field name", add.Hint);
+            Assert.DoesNotContain("frozen<place>", add.Types);
+            (add.Name, add.FieldType) = ("zip", "int");
+            return true;
+        };
+        w.Server.Reply("ALTER TYPE demo.place ADD zip int;", () => w.Server.Change(k => k with { Types = [place with { Fields = [.. place.Fields, ("zip", CqlType.Of("int"))] }] }));
+        await tab.AddFieldCommand.ExecuteAsync(null);
+        Assert.Equal(["street", "zip"], tab.Details.Select(f => f.Name)); // the open tab follows
+        w.Dialogs.Answer = d => { Assert.IsType<RenameFieldVm>(d).Name = "code"; return true; };
+        await tab.RenameFieldCommand.ExecuteAsync(tab.Details[1]);
+        Assert.Equal("ALTER TYPE demo.place RENAME zip TO code;", w.Server.Executed.Last());
+        Assert.True(Actions(NodeKind.Type, "place", w.Keyspace).Single(a => a.Label == "Add field…").IsEnabled);
+
+        await w.Main.OpenTableAsync(w.Connection, view);
+        var viewTab = Assert.IsType<TableTabVm>(w.Main.SelectedTab);
+        Assert.Equal((false, true, "View options…"), (viewTab.CanAlter, viewTab.CanEditOptions, viewTab.OptionsLabel));
+        w.Dialogs.Answer = d =>
+        {
+            var options = Assert.IsType<TableOptionsVm>(d);
+            Assert.Equal(("old", false), (options.Comment, options.HasTtl));
+            options.Comment = "new";
+            return true;
+        };
+        await Actions(NodeKind.View, "by_note", w.Keyspace, view).Single(a => a.Label == "View options…").Run();
+        Assert.Equal("ALTER MATERIALIZED VIEW demo.by_note WITH comment = 'new';", w.Server.Executed.Last());
+        Assert.False(Actions(NodeKind.Table, "local", "system", w.Connection.Schema.Table("system", "local")).Single(a => a.Label == "Table options…").IsEnabled);
+    }
+
+    [AvaloniaFact]
     public async Task System_tables_are_read_only_and_tree_filter_finds_tables()
     {
         await using var w = await Workspace.ConnectedAsync();

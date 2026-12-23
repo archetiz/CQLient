@@ -6,6 +6,7 @@ using CQLient.App.ViewModels;
 using CQLient.App.Views;
 using CQLient.Core.Charts;
 using CQLient.Core.Cql;
+using CQLient.Core.Schema;
 
 namespace CQLient.App.Tests;
 
@@ -88,6 +89,32 @@ public class RenderTests
     }
 
     [AvaloniaFact]
+    public async Task Types_and_views_offer_what_can_be_altered()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        TableInfo view = new(w.Keyspace, "by_note", w.Table("readings").Columns) { BaseTable = "readings" };
+        w.Server.Change(k => k with { Types = [new(w.Keyspace, "place", [("street", CqlType.Of("text")), ("zip", CqlType.Of("int"))])], Views = [view] });
+        await w.Connection.ReloadSchemaAsync();
+        var window = new MainWindow { Width = 1280, Height = 820 };
+        window.Attach(w.Main);
+        window.Show();
+        string[] Buttons() => window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).OfType<string>().ToArray();
+
+        await w.Main.OpenTypeAsync(w.Connection, w.Keyspace, "place");
+        await Capture(window, "11-type");
+        Assert.Contains("Add field…", Buttons());
+        Assert.Equal(2, Buttons().Count(b => b == "Rename…"));
+
+        await w.Main.OpenTableAsync(w.Connection, view);
+        await InteractionTests.Settle();
+        Find<TableTabView>(window).FindControl<TabControl>("Sections")!.SelectedIndex = 2;
+        await Capture(window, "12-view-structure");
+        Assert.Contains("View options…", Buttons());
+        Assert.DoesNotContain("Add column…", Buttons());
+        window.Hide();
+    }
+
+    [AvaloniaFact]
     public async Task Every_dialog_renders()
     {
         await using var w = await Workspace.ConnectedAsync();
@@ -95,11 +122,12 @@ public class RenderTests
         var readings = w.Table("readings");
         var draft = new TableDialogVm(w.Connection, ks) { Name = "orders" };
         draft.Columns[1].Name = "total";
+        TypeInfo place = new(w.Keyspace, "place", [("street", CqlType.Of("text"))]);
         DialogVm[] dialogs =
         [
             new ConnectionDialogVm(null, new NoSecrets()), new KeyspaceDialogVm(w.Connection) { Name = "shop" }, draft, new TypeDialogVm(w.Connection, ks),
             new AddColumnVm(w.Connection, readings), new IndexDialogVm(w.Connection, readings), new ViewDialogVm(w.Connection, readings) { Name = "by_humidity" }, new TableOptionsVm(w.Connection, readings),
-            new RenameColumnVm(w.Connection, readings, "at"),
+            new RenameColumnVm(w.Connection, readings, "at"), new AddFieldVm(w.Connection, place), new RenameFieldVm(w.Connection, place, "street"),
             new ExportVm(new("readings", [], [], null, readings), w.Dialogs), new PasswordVm("admin", "prod"),
             new ConfirmVm("Drop table orders?", "The table and all of its data will be deleted. This cannot be undone.", "Drop") { RequiredText = "orders", Detail = "DROP TABLE shop.orders;", IsDanger = true },
             new ReviewVm(["INSERT INTO a (b) VALUES (1);"], () => Task.FromResult(true)), new ValueVm("tags", "{\n  \"a\": 1\n}", w.Dialogs)

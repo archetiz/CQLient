@@ -14,7 +14,7 @@ public static class CqlCompletion
         "ADD", "ALLOW FILTERING", "ALTER", "AND", "APPLY BATCH", "ASC", "BEGIN BATCH", "BY", "CLUSTERING ORDER BY", "CONTAINS", "CREATE",
         "DELETE", "DESC", "DESCRIBE", "DISTINCT", "DROP", "EXISTS", "FROM", "GROUP BY", "IF", "IN", "INDEX", "INSERT INTO",
         "JSON", "KEYSPACE", "LIKE", "LIMIT", "MATERIALIZED VIEW", "NOT", "NULL", "ON", "ORDER BY", "PER PARTITION LIMIT", "PRIMARY KEY",
-        "SELECT", "SET", "STATIC", "TABLE", "TIMESTAMP", "TOKEN", "TRUNCATE", "TTL", "TYPE", "UPDATE", "USE", "USING", "VALUES", "WHERE", "WITH"
+        "RENAME", "SELECT", "SET", "STATIC", "TABLE", "TIMESTAMP", "TO", "TOKEN", "TRUNCATE", "TTL", "TYPE", "UPDATE", "USE", "USING", "VALUES", "WHERE", "WITH"
     ];
     private static readonly string[] Functions = ["count(*)", "now()", "uuid()", "token()", "ttl()", "writetime()", "toTimestamp()", "toDate()", "min()", "max()", "sum()", "avg()"];
 

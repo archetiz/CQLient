@@ -8,6 +8,7 @@
     <Border Classes="bar" DockPanel.Dock="Top">
       <WrapPanel ItemSpacing="6">
         <Button Content="Copy CQL" Command="{Binding CopyDdlCommand}" />
+        <Button Content="Add field…" Command="{Binding AddFieldCommand}" IsVisible="{Binding CanEditFields}" />
         <Button Classes="danger" Content="Drop…" Command="{Binding DropCommand}" />
       </WrapPanel>
     </Border>
@@ -18,9 +19,11 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ObjectDetail">
               <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,4">
-                <Grid ColumnDefinitions="220,480">
+                <Grid ColumnDefinitions="220,480,Auto">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button Grid.Column="2" Classes="flat" Content="Rename…" IsVisible="{Binding $parent[ItemsControl].((vm:ObjectTabVm)DataContext).CanEditFields}"
+                          Command="{Binding $parent[ItemsControl].((vm:ObjectTabVm)DataContext).RenameFieldCommand}" CommandParameter="{Binding}" />
                 </Grid>
               </Border>
             </DataTemplate>

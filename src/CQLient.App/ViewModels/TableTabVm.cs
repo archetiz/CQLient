@@ -69,7 +69,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     public override string? UnsavedWork => PendingCount > 0 ? $"{Title}: {PendingCount} unapplied row change{(PendingCount == 1 ? "" : "s")}" : null;
     public override void OnClosed() { _counting?.Cancel(); StopSearching(); Connection.Changed -= OnSchemaChanged; }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAlter), nameof(CanCreateView))] private TableInfo _table;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAlter), nameof(CanCreateView), nameof(CanEditOptions))] private TableInfo _table;
     [ObservableProperty] private IReadOnlyList<GridColumn> _columns;
     public ObservableCollection<RowVm> Rows { get; } = [];
     public ObservableCollection<FilterVm> Filters { get; } = [];
@@ -105,6 +105,9 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
     [ObservableProperty] private int _rowOffset;
     [ObservableProperty] private string _editNote = "";
     public bool CanAlter => !Table.IsReadOnly;
+    /// <summary>Unlike its columns, a view's options can be changed.</summary>
+    public bool CanEditOptions => !KeyspaceInfo.IsSystemName(Table.Keyspace);
+    public string OptionsLabel => Table.IsView ? "View options…" : "Table options…";
     public bool CanCreateView => CanAlter && !Table.IsCounter;
 
     private async void OnSchemaChanged()

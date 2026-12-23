@@ -268,6 +268,17 @@ public abstract class LiveTests(LiveServer live)
         Assert.Equal(["places"], keyspace.Tables.Single(t => t.Name == "shops").Columns.Where(c => c.Type.Uses("address")).Select(c => c.Name));
         Assert.True(keyspace.Types.Single(t => t.Name == "contact").Fields.Single().Type.Uses("address"));
 
+        await live.Run("INSERT INTO shops (city, opened, places) VALUES ('Oslo', '2025-01-01', [{street: 'Main', zip: 5}])");
+        var address = keyspace.Types.Single(t => t.Name == "address");
+        await live.Run(DdlBuilder.AddField(address, "Floor", CqlType.Of("int")));
+        await live.Run(DdlBuilder.RenameField(address, "zip", "code"));
+        await live.Run(DdlBuilder.AlterOptions(view, "it's sorted", 0));
+        var altered = await live.Session.ReadSchemaAsync();
+        Assert.Equal(["street", "code", "Floor"], altered.Type(live.Keyspace, "address")!.Fields.Select(f => f.Name));
+        Assert.Equal("it's sorted", altered.Table(live.Keyspace, "by_size")!.Comment);
+        var places = await live.Run("SELECT places FROM shops");
+        Assert.Contains("code: 5", CqlValue.ToDisplay(places.Rows[0][0], places.Columns[0].Type));
+
         var error = await Assert.ThrowsAnyAsync<Exception>(() => live.Run(DdlBuilder.CreateTable(shops)));
         Assert.Contains("exist", CqlErrors.Describe(error));
     }

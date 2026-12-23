@@ -618,6 +618,7 @@ public sealed partial class MainVm : ObservableObject
                 actions.Add(new("Show CQL definition", () => DescribeAsync(node, kind, table.Name)));
                 actions.Add(new("New index…", () => Show(() => new IndexDialogVm(connection, table)), IsEnabled: writable && !table.IsView));
                 actions.Add(new("New materialized view…", () => Show(() => new ViewDialogVm(connection, table)), IsEnabled: writable && table is { IsView: false, IsCounter: false }));
+                actions.Add(new(table.IsView ? "View options…" : "Table options…", () => Show(() => new TableOptionsVm(connection, table)), IsEnabled: writable));
                 actions.Add(new("Delete all rows…", () => TruncateAsync(connection, table), true, writable && !table.IsView));
                 actions.Add(new($"Drop {noun}…", () => DropAsync(connection, $"{noun} {table.Name}", table.Name, DdlBuilder.Drop(kind, table.Keyspace, table.Name),
                     table.IsView ? "The base table is not affected." : "The table and all of its data will be deleted."), true, writable));
@@ -630,6 +631,7 @@ public sealed partial class MainVm : ObservableObject
             case NodeKind.Type:
                 actions.Add(new("Open", () => ActivateAsync(node)));
                 actions.Add(new("Show CQL definition", () => DescribeAsync(node, "TYPE", node.Title)));
+                actions.Add(new("Add field…", () => connection.Schema.Type(ks!.Name, node.Title) is { } type ? Show(() => new AddFieldVm(connection, type)) : Task.CompletedTask, IsEnabled: writable));
                 actions.Add(new("Drop type…", () => DropTypeAsync(connection, ks!.Name, node.Title), true, writable));
                 break;
         }
