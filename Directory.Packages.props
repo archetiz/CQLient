@@ -6,7 +6,7 @@
   <ItemGroup>
     <PackageVersion Include="ScyllaDBCSharpDriver" Version="3.22.0.5" />
     <PackageVersion Include="CsvHelper" Version="34.1.0" />
-    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.1" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageVersion Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />

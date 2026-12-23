@@ -1,6 +1,6 @@
 # CQLient
 
-A desktop client for ScyllaDB and Apache Cassandra, built with C#, .NET 10 and Avalonia.
+A desktop client for ScyllaDB and Apache Cassandra, built with C#, .NET 11 and Avalonia.
 
 ## Run
 
