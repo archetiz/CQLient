@@ -40,7 +40,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 ## Test
 
 ```
-dotnet test CQLient.sln --artifacts-path artifacts/test
+dotnet test CQLient.slnx --artifacts-path artifacts/test
 ```
 
 The tests are split by what they check:

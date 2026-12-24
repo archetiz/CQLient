@@ -1,0 +1,16 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/CQLient.App/CQLient.App.csproj" />
+    <Project Path="src/CQLient.Core/CQLient.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CQLient.App.Tests/CQLient.App.Tests.csproj" />
+    <Project Path="tests/CQLient.Core.Tests/CQLient.Core.Tests.csproj" />
+    <Project Path="tests/CQLient.Integration.Tests/CQLient.Integration.Tests.csproj" />
+  </Folder>
+</Solution>
