@@ -80,6 +80,37 @@ public sealed record IndexInfo(string Keyspace, string Table, string Name, strin
 
 public sealed record TypeInfo(string Keyspace, string Name, IReadOnlyList<(string Name, CqlType Type)> Fields);
 
+/// <summary>A user-defined function. Several can share a name, so <see cref="Signature"/> tells them apart.</summary>
+public sealed record FunctionInfo(string Keyspace, string Name, IReadOnlyList<(string Name, CqlType Type)> Arguments, CqlType ReturnType,
+    string Language, string Body, bool CalledOnNull)
+{
+    public string Signature => SignatureOf(Name, Arguments.Select(a => a.Type));
+
+    internal static string SignatureOf(string name, IEnumerable<CqlType> arguments) => $"{name}({string.Join(", ", arguments.Select(Plain))})";
+
+    /// <summary>
+    /// The type as it must be written in a function's definition. Tuples and user types are always frozen there: the server
+    /// reports them so, but does not accept the word.
+    /// </summary>
+    internal static CqlType Plain(CqlType type) => type.IsFrozen && (type.IsUdt || type.Name == "tuple") ? type with { IsFrozen = false } : type;
+}
+
+/// <param name="InitialState">A CQL literal, or null to start from null.</param>
+/// <param name="ReduceFunction">ScyllaDB only: merges the states computed by several nodes.</param>
+public sealed record AggregateInfo(string Keyspace, string Name, IReadOnlyList<CqlType> Arguments, string StateFunction, CqlType StateType,
+    string? FinalFunction, string? InitialState, CqlType ReturnType, string? ReduceFunction = null)
+{
+    public string Signature => FunctionInfo.SignatureOf(Name, Arguments);
+
+    /// <summary>The signatures of the functions it calls, each with its role.</summary>
+    public IEnumerable<(string Signature, string Role)> Calls()
+    {
+        yield return (FunctionInfo.SignatureOf(StateFunction, Arguments.Prepend(StateType)), "state function");
+        if (ReduceFunction is not null) yield return (FunctionInfo.SignatureOf(ReduceFunction, [StateType, StateType]), "reduce function");
+        if (FinalFunction is not null) yield return (FunctionInfo.SignatureOf(FinalFunction, [StateType]), "final function");
+    }
+}
+
 public sealed record KeyspaceInfo(string Name, IReadOnlyDictionary<string, string> Replication, bool DurableWrites)
 {
     private static readonly HashSet<string> SystemNames =
@@ -91,6 +122,8 @@ public sealed record KeyspaceInfo(string Name, IReadOnlyDictionary<string, strin
     public IReadOnlyList<TableInfo> Tables { get; init; } = [];
     public IReadOnlyList<TableInfo> Views { get; init; } = [];
     public IReadOnlyList<TypeInfo> Types { get; init; } = [];
+    public IReadOnlyList<FunctionInfo> Functions { get; init; } = [];
+    public IReadOnlyList<AggregateInfo> Aggregates { get; init; } = [];
     public IEnumerable<IndexInfo> Indexes => Tables.SelectMany(t => t.Indexes);
     public bool IsSystem => IsSystemName(Name);
     public static bool IsSystemName(string name) => SystemNames.Contains(name);
@@ -103,5 +136,7 @@ public sealed record SchemaSnapshot(IReadOnlyList<KeyspaceInfo> Keyspaces)
     public TableInfo? Table(string? keyspace, string table) =>
         Keyspace(keyspace) is { } ks ? ks.Tables.Concat(ks.Views).FirstOrDefault(t => t.Name == table) : null;
     public TypeInfo? Type(string keyspace, string name) => Keyspace(keyspace)?.Types.FirstOrDefault(t => t.Name == name);
+    public FunctionInfo? Function(string keyspace, string signature) => Keyspace(keyspace)?.Functions.FirstOrDefault(f => f.Signature == signature);
+    public AggregateInfo? Aggregate(string keyspace, string signature) => Keyspace(keyspace)?.Aggregates.FirstOrDefault(a => a.Signature == signature);
     public IndexInfo? Index(string keyspace, string name) => Keyspace(keyspace)?.Indexes.FirstOrDefault(i => i.Name == name);
 }

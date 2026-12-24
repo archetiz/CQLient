@@ -48,6 +48,7 @@ public sealed class CassandraServer() : LiveServer(false, new CassandraBuilder("
     // the last skips a disk flush after each schema change.
     .WithEnvironment("JVM_OPTS", "-Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.initial_token=0"
         + " -Dcassandra.config.allow_system_properties=true -Dcassandra.settings.materialized_views_enabled=true"
+        + " -Dcassandra.settings.user_defined_functions_enabled=true"
         + " -Dcassandra.unsafesystem=true")
     .WithEnvironment("MAX_HEAP_SIZE", "512M")
     .WithTmpfsMount("/var/lib/cassandra")
@@ -66,7 +67,7 @@ public sealed class ScyllaDbServer : LiveServer
     // By default ScyllaDB takes every core and most of the memory. The epoll backend needs far fewer of the kernel's
     // AIO slots (fs.aio-max-nr), which another ScyllaDB container on the same machine may have nearly used up.
     .WithCommand("--smp", "1", "--memory", "768M", "--overprovisioned", "1", "--developer-mode", "1", "--reactor-backend", "epoll",
-        "--vector-store-primary-uri", "http://vector-search:6080")
+        "--vector-store-primary-uri", "http://vector-search:6080", "--enable-user-defined-functions", "1", "--experimental-features", "udf")
     .WithWaitStrategy(Logged("initialization completed"))
     .Build())
     {

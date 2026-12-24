@@ -21,7 +21,10 @@ public class SessionTests
     {
         Tables = [new("shop", "people", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("name", CqlType.Of("text"), ColumnKind.Regular)])
             { Indexes = hasObjects ? [new("shop", "people", "by_name", "name", "COMPOSITES")] : [] }],
-        Types = hasObjects ? [new("shop", "address", [("zip", CqlType.Of("int"))])] : []
+        Types = hasObjects ? [new("shop", "address", [("zip", CqlType.Of("int"))])] : [],
+        Functions = hasObjects ? [new("shop", "area", [("a", CqlType.Of("int")), ("b", CqlType.Of("int"))], CqlType.Of("int"), "lua", "return a * b", false),
+            new("shop", "area", [("r", CqlType.Of("double"))], CqlType.Of("double"), "lua", "return r * r", false)] : [],
+        Aggregates = hasObjects ? [new("shop", "product", [CqlType.Of("int")], "area", CqlType.Of("int"), null, "1", CqlType.Of("int"))] : []
     }]);
 
     private static readonly ConnectionProfile Profile = new() { Name = "Shop", Hosts = "db.example" };
@@ -192,6 +195,31 @@ public class SessionTests
         var message = ((ConfirmVm)otherDialogs.Shown.Single()).Message;
         Assert.Contains("shop.address: this type no longer exists", message);
         Assert.Contains("shop.by_name: this index no longer exists", message);
+    });
+
+    [AvaloniaFact]
+    public Task Functions_and_aggregates_are_part_of_a_session() => InFolder(async folder =>
+    {
+        var (first, firstDialogs, _) = Start(folder);
+        var connection = first.Connections[0];
+        await first.ConnectAsync(connection);
+        await first.OpenFunctionAsync(connection, "shop", "area(double)");
+        await first.OpenAggregateAsync(connection, "shop", "product(int)");
+        await first.SaveSessionAsync();
+        Assert.Equal(3, SavedSession.Load(firstDialogs.SavePath!).Version);
+
+        var (main, dialogs, _) = Start(folder);
+        await main.OpenSessionAsync();
+        Assert.Empty(dialogs.Shown);
+        Assert.Contains("return r * r", Assert.IsType<FunctionTabVm>(main.Tabs[0]).Ddl); // the right one of the two
+        Assert.Equal("area(int, int)", Assert.Single(Assert.IsType<AggregateTabVm>(main.SelectedTab).Links).Name);
+
+        var (other, otherDialogs, server) = Start(folder);
+        server.Schema = Shop(hasObjects: false);
+        await other.OpenSessionAsync();
+        var message = ((ConfirmVm)otherDialogs.Shown.Single()).Message;
+        Assert.Contains("shop.area(double): this function no longer exists", message);
+        Assert.Contains("shop.product(int): this aggregate no longer exists", message);
     });
 
     [AvaloniaFact]

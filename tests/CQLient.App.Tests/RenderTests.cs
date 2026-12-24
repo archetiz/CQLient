@@ -105,6 +105,25 @@ public class RenderTests
         Assert.Contains("Add field…", Buttons());
         Assert.Equal(2, Buttons().Count(b => b == "Rename…"));
 
+        CqlType state = CqlType.Parse("tuple<int, bigint>");
+        w.Server.Change(k => k with
+        {
+            Functions = [new(w.Keyspace, "average_state", [("state", state), ("val", CqlType.Of("int"))], state, "lua", "return {state[1] + 1, state[2] + val}", true)],
+            Aggregates = [new(w.Keyspace, "average", [CqlType.Of("int")], "average_state", state, null, "(0, 0)", state)]
+        });
+        await w.Connection.ReloadSchemaAsync();
+        var ks = w.Main.Tree[0].Children.Single(k => k.Title == w.Keyspace);
+        ks.IsExpanded = ks.Children[^1].IsExpanded = ks.Children[^2].IsExpanded = true;
+        await w.Main.OpenFunctionAsync(w.Connection, w.Keyspace, "average_state(tuple<int, bigint>, int)");
+        await Capture(window, "13-function");
+        Assert.DoesNotContain("Rename…", Buttons());
+        await w.Main.OpenAggregateAsync(w.Connection, w.Keyspace, "average(int)");
+        w.Main.Theme = "Dark";
+        await Capture(window, "14-aggregate-dark");
+        await w.Main.ActionsFor(ks).Single(a => a.Label == "New aggregate…").Run();
+        await Capture(window, "15-aggregate-template-dark");
+        w.Main.Theme = "System";
+
         await w.Main.OpenTableAsync(w.Connection, view);
         await InteractionTests.Settle();
         Find<TableTabView>(window).FindControl<TabControl>("Sections")!.SelectedIndex = 2;

@@ -533,6 +533,52 @@ public class WorkflowTests
     }
 
     [AvaloniaFact]
+    public async Task Functions_and_aggregates_are_explored_started_and_dropped()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        CqlType whole = CqlType.Of("int"), real = CqlType.Of("double");
+        FunctionInfo area = new(w.Keyspace, "area", [("a", whole), ("b", whole)], whole, "lua", "return a * b", false), square = area with { Arguments = [("r", real)], ReturnType = real };
+        w.Server.Change(k => k with { Functions = [square, area], Aggregates = [new(w.Keyspace, "product", [whole], "area", whole, null, "1", whole)] });
+        await w.Connection.ReloadSchemaAsync();
+        NodeVm Folder(string title) => w.Main.Tree[0].Children.Single(k => k.Title == w.Keyspace).Children.Single(f => f.Title == title);
+        Assert.Equal(["area(double)", "area(int, int)"], Folder("Functions").Children.Select(n => n.Title));
+
+        await w.Main.ActivateAsync(Folder("Functions").Children[1]);
+        var function = Assert.IsType<FunctionTabVm>(w.Main.SelectedTab);
+        Assert.Equal([new("a", "int"), new("b", "int"), new("Returns", "int"), new("Language", "lua"), new("If an argument is null", "the result is null")], function.Details);
+        Assert.Equal(DdlBuilder.CreateFunction(area), function.Ddl);
+        Assert.False(function.CanEditFields);
+        await function.Links.Single().Open.ExecuteAsync(null);
+        var aggregate = Assert.IsType<AggregateTabVm>(w.Main.SelectedTab);
+        Assert.Equal(("area(int, int)", "state function"), (aggregate.Links.Single().Name, aggregate.Links.Single().Detail));
+        await w.Main.ActivateAsync(Folder("Functions").Children[0]);
+        Assert.Empty(((FunctionTabVm)w.Main.SelectedTab!).Links); // the aggregate uses the other one
+
+        NodeAction Action(NodeVm node, string label) => w.Main.ActionsFor(node).Single(a => a.Label == label);
+        await Action(Folder("Aggregates").Children[0], "Show CQL definition").Run();
+        Assert.StartsWith("CREATE AGGREGATE demo.product(int)", ((QueryTabVm)w.Main.SelectedTab!).Document.Text);
+
+        // Starting a new one only writes an example; nothing runs yet.
+        var before = w.Server.Requests.Count;
+        await Action(Folder("Tables"), "New function…").Run();
+        Assert.Contains("LANGUAGE lua", ((QueryTabVm)w.Main.SelectedTab!).Document.Text);
+        w.Server.Server = new("Cassandra", "5.0.9", "test", ["dc1"]);
+        await Action(Folder("Tables"), "New aggregate…").Run();
+        Assert.Contains("LANGUAGE java", ((QueryTabVm)w.Main.SelectedTab!).Document.Text);
+        Assert.Null(w.Main.SelectedTab.UnsavedWork);
+        Assert.Equal(before, w.Server.Requests.Count);
+
+        w.Dialogs.Answer = d => { ((ConfirmVm)d).Typed = "area"; return true; };
+        w.Server.Reply("DROP FUNCTION demo.area(int, int);", () => w.Server.Change(k => k with { Functions = [square], Aggregates = [] }));
+        await Action(Folder("Functions").Children[1], "Drop function…").Run();
+        Assert.Equal(["area(double)"], Folder("Functions").Children.Select(n => n.Title));
+        Assert.Contains("no longer exists", function.Error);
+        Assert.DoesNotContain(w.Main.Tree[0].Children.Single(k => k.Title == w.Keyspace).Children, f => f.Title == "Aggregates");
+        w.Main.Filter = "are";
+        Assert.Equal(["area(double)"], Folder("Functions").Children.Select(n => n.Title));
+    }
+
+    [AvaloniaFact]
     public async Task System_tables_are_read_only_and_tree_filter_finds_tables()
     {
         await using var w = await Workspace.ConnectedAsync();

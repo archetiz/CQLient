@@ -11,10 +11,10 @@ public static class CqlCompletion
 {
     public static readonly string[] Keywords =
     [
-        "ADD", "ALLOW FILTERING", "ALTER", "AND", "ANN OF", "APPLY BATCH", "ASC", "BEGIN BATCH", "BY", "CLUSTERING ORDER BY", "CONTAINS", "CREATE", "CUSTOM",
-        "DELETE", "DESC", "DESCRIBE", "DISTINCT", "DROP", "EXISTS", "FROM", "GROUP BY", "IF", "IN", "INDEX", "INSERT INTO",
-        "JSON", "KEYSPACE", "LIKE", "LIMIT", "MATERIALIZED VIEW", "NOT", "NULL", "ON", "ORDER BY", "PER PARTITION LIMIT", "PRIMARY KEY",
-        "RENAME", "SELECT", "SET", "STATIC", "TABLE", "TIMESTAMP", "TO", "TOKEN", "TRUNCATE", "TTL", "TYPE", "UPDATE", "USE", "USING", "VALUES", "WHERE", "WITH"
+        "ADD", "AGGREGATE", "ALLOW FILTERING", "ALTER", "AND", "ANN OF", "APPLY BATCH", "AS", "ASC", "BEGIN BATCH", "BY", "CALLED ON NULL INPUT", "CLUSTERING ORDER BY", "CONTAINS", "CREATE", "CUSTOM",
+        "DELETE", "DESC", "DESCRIBE", "DISTINCT", "DROP", "EXISTS", "FINALFUNC", "FROM", "FUNCTION", "GROUP BY", "IF", "IN", "INDEX", "INITCOND", "INSERT INTO",
+        "JSON", "KEYSPACE", "LANGUAGE", "LIKE", "LIMIT", "MATERIALIZED VIEW", "NOT", "NULL", "ON", "OR REPLACE", "ORDER BY", "PER PARTITION LIMIT", "PRIMARY KEY",
+        "RENAME", "RETURNS", "RETURNS NULL ON NULL INPUT", "SELECT", "SET", "SFUNC", "STATIC", "STYPE", "TABLE", "TIMESTAMP", "TO", "TOKEN", "TRUNCATE", "TTL", "TYPE", "UPDATE", "USE", "USING", "VALUES", "WHERE", "WITH"
     ];
     private static readonly string[] Functions = ["count(*)", "now()", "uuid()", "token()", "ttl()", "writetime()", "toTimestamp()", "toDate()", "min()", "max()", "sum()", "avg()"];
 
@@ -32,7 +32,11 @@ public static class CqlCompletion
 
         IEnumerable<CompletionItem> items;
         if (context.Length >= 2 && context[^1].IsSymbol(text, '.'))
-            items = Tables(schema.Keyspace(CqlName.Unquote(context[^2].Text(text))));
+        {
+            var named = schema.Keyspace(CqlName.Unquote(context[^2].Text(text)));
+            items = Tables(named);
+            if (context.Length < 3 || !ExpectsTable(text, context[^3])) items = items.Concat(UserFunctions(named));
+        }
         else if (context.Length > 0 && ExpectsTable(text, context[^1]))
             items = Tables(schema.Keyspace(keyspace)).Concat(schema.Keyspaces.Select(k => new CompletionItem(CqlName.Quote(k.Name), CompletionKind.Keyspace)));
         else if (context.Length > 0 && context[^1].Is(text, "USE"))
@@ -44,6 +48,7 @@ public static class CqlCompletion
             items = (table?.Columns ?? []).Select(c => new CompletionItem(CqlName.Quote(c.Name), CompletionKind.Column, c.Type.ToString()))
                 .Concat(Keywords.Select(k => new CompletionItem(k, CompletionKind.Keyword)))
                 .Concat(Functions.Select(f => new CompletionItem(f, CompletionKind.Function)))
+                .Concat(UserFunctions(schema.Keyspace(keyspace)))
                 .Concat(schema.Keyspaces.Select(k => new CompletionItem(CqlName.Quote(k.Name), CompletionKind.Keyspace)))
                 .Concat(CqlType.PrimitiveNames.Select(t => new CompletionItem(t, CompletionKind.Type)));
         }
@@ -55,6 +60,10 @@ public static class CqlCompletion
 
     private static IEnumerable<CompletionItem> Tables(KeyspaceInfo? keyspace) => keyspace is null ? [] :
         keyspace.Tables.Concat(keyspace.Views).Select(t => new CompletionItem(CqlName.Quote(t.Name), CompletionKind.Table, t.IsView ? "view" : "table"));
+
+    private static IEnumerable<CompletionItem> UserFunctions(KeyspaceInfo? keyspace) => keyspace is null ? [] :
+        keyspace.Functions.Select(f => (f.Name, Detail: $"{f.Signature}: {f.ReturnType}")).Concat(keyspace.Aggregates.Select(a => (a.Name, Detail: $"{a.Signature}: {a.ReturnType}")))
+            .Select(f => new CompletionItem(CqlName.Quote(f.Name) + "()", CompletionKind.Function, f.Detail));
 
     /// <summary>The first table a statement names after FROM, INTO, UPDATE or TABLE, if it exists in the schema.</summary>
     public static TableInfo? FindTable(string statement, SchemaSnapshot schema, string? keyspace)

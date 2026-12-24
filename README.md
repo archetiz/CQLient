@@ -12,8 +12,9 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 
 ## Features
 
-- **Explore:** keyspaces, tables, views, indexes, types and columns, with search. Right-click, or use **Actions**, for what each item offers.
+- **Explore:** keyspaces, tables, views, indexes, types, functions, aggregates and columns, with search. Right-click, or use **Actions**, for what each item offers.
 - **Types and indexes:** open one for its fields or target, its CQL, and links to the tables, views and types that use it. A type can get new fields, and its fields can be renamed.
+- **Functions and aggregates:** open one for its arguments, its CQL and what it uses or is used by. **New function…** and **New aggregate…** on a keyspace open a working example in a query tab, in Java for Cassandra and Lua for ScyllaDB. The server must allow user-defined functions.
 - **Data:** the query sits above its paged results; edit it and run it again, or let the filter bar write it. On a vector column with an index, the `ANN OF` filter finds the nearest rows. Results stay editable while they contain the whole primary key and only plain columns of the table. Edit cells in place, add, duplicate and delete rows, then review the exact CQL before it runs. Inserts and updates can be given a TTL, after which they expire, and all changes can be applied together as a batch. New rows can generate their key values (UUIDs, numbers, dates).
 - **Query:** schema-aware completion, several statements per tab, consistency level, tracing, history, and opening and saving `.cql` files. Each tab has its own keyspace.
 - **Sessions:** **Save session…** at the bottom writes the open tabs, with their queries, filters and options, to a `.cqlsession` file; **Open session…** adds its tabs to the open ones and connects where needed. Open tabs are also kept in the background: **Reopen last session** brings back those of the previous run. Closing the window with changes that are not in a session file offers to save them. Table tabs load their rows again; query tabs wait for you to run them.

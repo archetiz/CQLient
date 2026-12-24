@@ -15,6 +15,8 @@ public sealed record SavedConnection(Guid Id, string Name, string Hosts);
 [JsonDerivedType(typeof(SavedTableTab), "Table")]
 [JsonDerivedType(typeof(SavedTypeTab), "Type")]
 [JsonDerivedType(typeof(SavedIndexTab), "Index")]
+[JsonDerivedType(typeof(SavedFunctionTab), "Function")]
+[JsonDerivedType(typeof(SavedAggregateTab), "Aggregate")]
 public abstract record SavedTab(SavedConnection Connection);
 
 /// <param name="IsUnsaved">The text was neither run nor saved to a file of the user's; only the last session records this.</param>
@@ -33,16 +35,25 @@ public sealed record SavedTableTab(SavedConnection Connection, string Keyspace, 
 public abstract record SavedObjectTab(SavedConnection Connection, string Keyspace, string Name) : SavedTab(Connection);
 public sealed record SavedTypeTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
 public sealed record SavedIndexTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
+/// <param name="Name">The signature, e.g. area(int, int).</param>
+public sealed record SavedFunctionTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
+/// <param name="Name">The signature, e.g. average(int).</param>
+public sealed record SavedAggregateTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
 
 /// <summary>The open tabs, in order.</summary>
 /// <param name="IsUnsaved">Differs from the file the user saved, if any; only the last session records this.</param>
 public sealed partial record SavedSession(int Version, int SelectedTab, IReadOnlyList<SavedTab> Tabs, bool IsUnsaved = false)
 {
     public const string Extension = "cqlsession";
-    /// <summary>Version 2 added type and index tabs.</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>Version 2 added type and index tabs, version 3 function and aggregate tabs.</summary>
+    public const int CurrentVersion = 3;
     /// <summary>The oldest version that can hold these tabs, so older releases still open the sessions they understand.</summary>
-    public static int VersionFor(IEnumerable<SavedTab> tabs) => tabs.Any(t => t is SavedObjectTab) ? 2 : 1;
+    public static int VersionFor(IEnumerable<SavedTab> tabs) => tabs.Select(t => t switch
+    {
+        SavedFunctionTab or SavedAggregateTab => 3,
+        SavedObjectTab => 2,
+        _ => 1
+    }).DefaultIfEmpty(1).Max();
 
     private static readonly JsonSerializerOptions Json = new()
     {

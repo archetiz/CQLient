@@ -114,7 +114,8 @@ public class CqlTests
 
     private static readonly SchemaSnapshot Schema = new([new KeyspaceInfo("shop", new Dictionary<string, string>(), true)
     {
-        Tables = [new TableInfo("shop", "orders", [new("id", CqlType.Of("uuid"), ColumnKind.PartitionKey), new("total", CqlType.Of("int"), ColumnKind.Regular)])]
+        Tables = [new TableInfo("shop", "orders", [new("id", CqlType.Of("uuid"), ColumnKind.PartitionKey), new("total", CqlType.Of("int"), ColumnKind.Regular)])],
+        Functions = [new("shop", "vat", [("a", CqlType.Of("int"))], CqlType.Of("int"), "lua", "", true)]
     }]);
 
     [Theory]
@@ -122,6 +123,9 @@ public class CqlTests
     [InlineData("SELECT * FROM |", "orders", "WHERE")]
     [InlineData("SELECT to| FROM shop.orders", "total", "orders")]
     [InlineData("SELECT * FROM orders WHERE i|", "id", "total")]
+    [InlineData("SELECT v|", "vat()", "orders")]
+    [InlineData("SELECT shop.v|", "vat()", "orders")]
+    [InlineData("SELECT * FROM shop.|", "orders", "vat()")]
     public void Completion_follows_context(string marked, string expected, string absent)
     {
         var caret = marked.IndexOf('|');

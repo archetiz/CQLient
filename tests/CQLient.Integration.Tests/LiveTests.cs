@@ -459,6 +459,57 @@ public abstract class LiveTests(LiveServer live)
     }
 
     [Fact]
+    public async Task Functions_and_aggregates_run_and_are_read_back()
+    {
+        var (server, ks) = (live.Session.Server, live.Keyspace);
+        async Task<KeyspaceInfo> Read() => (await live.Session.ReadSchemaAsync()).Keyspace(ks)!;
+        // The examples work as they are.
+        foreach (var template in new[] { FunctionTemplates.Function(server, ks), FunctionTemplates.Aggregate(server, ks) })
+            foreach (var statement in CqlScript.Split(template)) await live.Run(statement.Text);
+        await live.Run("CREATE TABLE measured (id int PRIMARY KEY, a int, b int)");
+        await live.Run("INSERT INTO measured (id, a, b) VALUES (1, 2, 5)");
+        await live.Run("INSERT INTO measured (id, a) VALUES (2, 3)");
+        Assert.Equal([null, 10], (await live.Run("SELECT area(a, b) FROM measured")).Rows.Select(r => r[0]).Order());
+        Assert.Equal(2.5, (await live.Run("SELECT average(a) FROM measured")).Rows.Single()[0]);
+
+        // Another of the same name, with types the server reports as frozen but does not accept so.
+        await live.Run("CREATE TYPE box (w int, h int)");
+        var language = server.IsScylla ? "lua" : "java";
+        var body = server.IsScylla ? "return \"it's $$\"" : "return \"it's $$\";";
+        FunctionInfo written = new(ks, "area", [("Box", CqlType.Parse("frozen<box>")), ("t", CqlType.Parse("frozen<tuple<int, text>>")), ("l", CqlType.Parse("list<int>"))], CqlType.Of("text"), language, body, true);
+        await live.Run(DdlBuilder.CreateFunction(written));
+        var functions = (await Read()).Functions;
+        Assert.Equal(["area(box, tuple<int, text>, list<int>)", "area(int, int)", "average_final(tuple<int, bigint>)", "average_state(tuple<int, bigint>, int)"], functions.Select(f => f.Signature).Order(StringComparer.Ordinal));
+        var read = functions.Single(f => f.Signature == written.Signature);
+        Assert.Equal((body, language, true, "Box"), (read.Body, read.Language, read.CalledOnNull, read.Arguments[0].Name));
+        Assert.Equal(["box", "tuple<int, text>", "list<int>"], read.Arguments.Select(a => a.Type.ToString())); // as they are written
+        Assert.Equal("it's $$", (await live.Run("SELECT area({w: 1, h: 2}, (1, 'x'), [1]) FROM measured WHERE id = 1")).Rows.Single()[0]);
+
+        // Each can be dropped without the other, and made again from what was read.
+        await live.Run(DdlBuilder.DropFunction(read));
+        Assert.Equal(3, (await Read()).Functions.Count);
+        await live.Run(DdlBuilder.CreateFunction(read));
+        await live.Run(DdlBuilder.DropFunction(read));
+
+        var aggregate = (await Read()).Aggregates.Single();
+        Assert.Equal(("average(int)", "(0, 0)", null), (aggregate.Signature, aggregate.InitialState, aggregate.ReduceFunction));
+        Assert.All(aggregate.Calls(), c => Assert.Contains(functions, f => f.Signature == c.Signature));
+        await live.Run(DdlBuilder.DropAggregate(aggregate));
+        if (server.IsScylla)
+        {
+            await live.Run("CREATE FUNCTION average_merge(a tuple<int, bigint>, b tuple<int, bigint>) CALLED ON NULL INPUT RETURNS tuple<int, bigint> LANGUAGE lua AS $$ return {a[1] + b[1], a[2] + b[2]} $$");
+            aggregate = aggregate with { ReduceFunction = "average_merge" };
+        }
+        await live.Run(DdlBuilder.CreateAggregate(aggregate));
+        var again = (await Read()).Aggregates.Single();
+        Assert.Equal(DdlBuilder.CreateAggregate(aggregate), DdlBuilder.CreateAggregate(again));
+        Assert.Equal(2.5, (await live.Run("SELECT average(a) FROM measured")).Rows.Single()[0]);
+        await live.Run(DdlBuilder.DropAggregate(again));
+        foreach (var function in (await Read()).Functions) await live.Run(DdlBuilder.DropFunction(function));
+        Assert.Empty((await Read()).Functions);
+    }
+
+    [Fact]
     public async Task Every_storage_option_offered_is_accepted_and_read_back()
     {
         var server = live.Session.Server;

@@ -318,6 +318,12 @@ public sealed partial class MainVm : ObservableObject
     public Task OpenIndexAsync(ConnectionVm connection, string keyspace, string name) =>
         OpenObjectAsync(connection, keyspace, name, () => new IndexTabVm(this, connection, keyspace, name));
 
+    public Task OpenFunctionAsync(ConnectionVm connection, string keyspace, string signature) =>
+        OpenObjectAsync(connection, keyspace, signature, () => new FunctionTabVm(this, connection, keyspace, signature));
+
+    public Task OpenAggregateAsync(ConnectionVm connection, string keyspace, string signature) =>
+        OpenObjectAsync(connection, keyspace, signature, () => new AggregateTabVm(this, connection, keyspace, signature));
+
     private async Task OpenObjectAsync<T>(ConnectionVm connection, string keyspace, string name, Func<T> create) where T : ObjectTabVm
     {
         if (Tabs.OfType<T>().FirstOrDefault(t => t.Connection == connection && t.Keyspace == keyspace && t.Name == name) is { } open)
@@ -488,13 +494,20 @@ public sealed partial class MainVm : ObservableObject
             }
             else if (saved is SavedObjectTab item)
             {
-                var isType = item is SavedTypeTab;
-                if (isType ? connection.Schema.Type(item.Keyspace, item.Name) is null : connection.Schema.Index(item.Keyspace, item.Name) is null)
+                var (schema, ks, id) = (connection.Schema, item.Keyspace, item.Name);
+                (string What, object? Found, Func<ObjectTabVm> Create) known = item switch
                 {
-                    problems.Add($"{name}: this {(isType ? "type" : "index")} no longer exists on {connection.Profile.Name}");
+                    SavedTypeTab => ("type", schema.Type(ks, id), () => new TypeTabVm(this, connection, ks, id)),
+                    SavedFunctionTab => ("function", schema.Function(ks, id), () => new FunctionTabVm(this, connection, ks, id)),
+                    SavedAggregateTab => ("aggregate", schema.Aggregate(ks, id), () => new AggregateTabVm(this, connection, ks, id)),
+                    _ => ("index", schema.Index(ks, id), () => new IndexTabVm(this, connection, ks, id))
+                };
+                if (known.Found is null)
+                {
+                    problems.Add($"{name}: this {known.What} no longer exists on {connection.Profile.Name}");
                     continue;
                 }
-                tab = isType ? new TypeTabVm(this, connection, item.Keyspace, item.Name) : new IndexTabVm(this, connection, item.Keyspace, item.Name);
+                tab = known.Create();
             }
             else
             {
@@ -555,6 +568,12 @@ public sealed partial class MainVm : ObservableObject
     public Task DropTypeAsync(ConnectionVm connection, string keyspace, string name) =>
         DropAsync(connection, $"type {name}", name, DdlBuilder.Drop("TYPE", keyspace, name), "The server refuses while any table uses this type.");
 
+    public Task DropFunctionAsync(ConnectionVm connection, string keyspace, string signature) => connection.Schema.Function(keyspace, signature) is not { } function ? Task.CompletedTask
+        : DropAsync(connection, $"function {signature}", function.Name, DdlBuilder.DropFunction(function), "Queries that call it will stop working. The server refuses while an aggregate uses it.");
+
+    public Task DropAggregateAsync(ConnectionVm connection, string keyspace, string signature) => connection.Schema.Aggregate(keyspace, signature) is not { } aggregate ? Task.CompletedTask
+        : DropAsync(connection, $"aggregate {signature}", aggregate.Name, DdlBuilder.DropAggregate(aggregate), "Queries that call it will stop working. Its functions stay.");
+
     private async Task RunDdlAsync(ConnectionVm connection, string cql, string done)
     {
         try { await connection.ExecuteDdlAsync(cql); Status = done; }
@@ -568,7 +587,7 @@ public sealed partial class MainVm : ObservableObject
     }
 
     /// <summary>Whether <see cref="ActivateAsync"/> does anything for this node.</summary>
-    public static bool CanActivate(NodeVm node) => node.Kind is NodeKind.Table or NodeKind.View or NodeKind.Index or NodeKind.Type || node is { Kind: NodeKind.Connection, Connection.IsConnected: false };
+    public static bool CanActivate(NodeVm node) => node.Kind is NodeKind.Table or NodeKind.View or NodeKind.Index or NodeKind.Type or NodeKind.Function or NodeKind.Aggregate || node is { Kind: NodeKind.Connection, Connection.IsConnected: false };
 
     public Task ActivateAsync(NodeVm node) => node.Kind switch
     {
@@ -576,6 +595,8 @@ public sealed partial class MainVm : ObservableObject
         NodeKind.Table or NodeKind.View => OpenTableAsync(node.Connection, node.Table!),
         NodeKind.Index => OpenIndexAsync(node.Connection, node.Keyspace!.Name, node.Title),
         NodeKind.Type => OpenTypeAsync(node.Connection, node.Keyspace!.Name, node.Title),
+        NodeKind.Function => OpenFunctionAsync(node.Connection, node.Keyspace!.Name, node.Title),
+        NodeKind.Aggregate => OpenAggregateAsync(node.Connection, node.Keyspace!.Name, node.Title),
         _ => Task.CompletedTask
     };
 
@@ -604,6 +625,8 @@ public sealed partial class MainVm : ObservableObject
                 actions.Add(new("New query", () => Sync(() => OpenQuery(connection, ks!.Name, ""))));
                 actions.Add(new("New table…", () => Show(() => new TableDialogVm(connection, ks!)), IsEnabled: writable));
                 actions.Add(new("New type…", () => Show(() => new TypeDialogVm(connection, ks!)), IsEnabled: writable));
+                actions.Add(new("New function…", () => Sync(() => OpenQuery(connection, ks!.Name, FunctionTemplates.Function(connection.Session!.Server, ks.Name))), IsEnabled: writable));
+                actions.Add(new("New aggregate…", () => Sync(() => OpenQuery(connection, ks!.Name, FunctionTemplates.Aggregate(connection.Session!.Server, ks.Name))), IsEnabled: writable));
                 if (node.Kind == NodeKind.Folder) break;
                 actions.Add(new("Show CQL definition", () => DescribeAsync(node, "KEYSPACE", null)));
                 actions.Add(new("Alter keyspace…", () => Show(() => new KeyspaceDialogVm(connection, ks)), IsEnabled: writable));
@@ -634,6 +657,17 @@ public sealed partial class MainVm : ObservableObject
                 actions.Add(new("Add field…", () => connection.Schema.Type(ks!.Name, node.Title) is { } type ? Show(() => new AddFieldVm(connection, type)) : Task.CompletedTask, IsEnabled: writable));
                 actions.Add(new("Drop type…", () => DropTypeAsync(connection, ks!.Name, node.Title), true, writable));
                 break;
+        }
+        if (node.Kind is NodeKind.Function or NodeKind.Aggregate)
+        {
+            var isFunction = node.Kind == NodeKind.Function;
+            var function = connection.Schema.Function(ks!.Name, node.Title);
+            var aggregate = connection.Schema.Aggregate(ks.Name, node.Title);
+            var cql = isFunction ? function is null ? "" : DdlBuilder.CreateFunction(function) : aggregate is null ? "" : DdlBuilder.CreateAggregate(aggregate);
+            actions.Add(new("Open", () => ActivateAsync(node)));
+            actions.Add(new("Show CQL definition", () => Sync(() => OpenQuery(connection, ks.Name, cql)), IsEnabled: cql.Length > 0));
+            actions.Add(isFunction ? new("Drop function…", () => DropFunctionAsync(connection, ks.Name, node.Title), true, writable)
+                : new("Drop aggregate…", () => DropAggregateAsync(connection, ks.Name, node.Title), true, writable));
         }
         if (node.Kind is not (NodeKind.Connection or NodeKind.Folder)) actions.Add(new("Copy name", () => Dialogs.CopyAsync(node.Title)));
         return actions;

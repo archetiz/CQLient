@@ -110,6 +110,30 @@ public class DataTests
     }
 
     [Fact]
+    public void Functions_and_aggregates_are_written_as_the_server_accepts_them()
+    {
+        CqlType state = CqlType.Parse("frozen<tuple<int, bigint>>"), user = CqlType.Parse("frozen<\"Addr\">"), list = CqlType.Parse("frozen<list<int>>");
+        var function = new FunctionInfo("ks", "Sum", [("state", state), ("Val", user), ("l", list)], state, "lua", " return state ", false);
+        // Tuples and user types are frozen without saying so; other types keep the word.
+        Assert.Equal("Sum(tuple<int, bigint>, \"Addr\", frozen<list<int>>)", function.Signature);
+        Assert.Equal("CREATE FUNCTION ks.\"Sum\"(state tuple<int, bigint>, \"Val\" \"Addr\", l frozen<list<int>>)\n    RETURNS NULL ON NULL INPUT\n    RETURNS tuple<int, bigint>\n    LANGUAGE lua\n    AS $$ return state $$;",
+            DdlBuilder.CreateFunction(function));
+        Assert.Equal("DROP FUNCTION ks.\"Sum\"(tuple<int, bigint>, \"Addr\", frozen<list<int>>);", DdlBuilder.DropFunction(function));
+        foreach (var (body, written) in new[] { ("it's", "$$it's$$"), ("a $$ it's", "'a $$ it''s'"), ("cost$", "'cost$'") })
+        {
+            var cql = DdlBuilder.CreateFunction(function with { Body = body, Arguments = [] });
+            Assert.EndsWith($"\"Sum\"()\n    RETURNS NULL ON NULL INPUT\n    RETURNS tuple<int, bigint>\n    LANGUAGE lua\n    AS {written};", cql);
+            Assert.Single(CqlScript.Split(cql));
+        }
+
+        var aggregate = new AggregateInfo("ks", "avg2", [CqlType.Of("int")], "Sum", state, "fin", "(0, 0)", CqlType.Of("double"), "red");
+        Assert.Equal("CREATE AGGREGATE ks.avg2(int)\n    SFUNC \"Sum\"\n    STYPE tuple<int, bigint>\n    REDUCEFUNC red\n    FINALFUNC fin\n    INITCOND (0, 0);", DdlBuilder.CreateAggregate(aggregate));
+        Assert.EndsWith("STYPE tuple<int, bigint>;", DdlBuilder.CreateAggregate(aggregate with { ReduceFunction = null, FinalFunction = null, InitialState = null }));
+        Assert.Equal("DROP AGGREGATE ks.avg2(int);", DdlBuilder.DropAggregate(aggregate));
+        Assert.Equal(["Sum(tuple<int, bigint>, int)", "red(tuple<int, bigint>, tuple<int, bigint>)", "fin(tuple<int, bigint>)"], aggregate.Calls().Select(c => c.Signature));
+    }
+
+    [Fact]
     public void Indexes_are_offered_and_written_by_kind()
     {
         ServerInfo cassandra = new("Cassandra", "5.0.9", "", []), scylla = new("ScyllaDB", "2026.4.2-0.2026", "", []);

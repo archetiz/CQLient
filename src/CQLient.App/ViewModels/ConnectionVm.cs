@@ -66,7 +66,7 @@ public sealed partial class ConnectionVm(ConnectionProfile profile) : Observable
     }
 }
 
-public enum NodeKind { Connection, Keyspace, Folder, Table, View, Index, Type, Column }
+public enum NodeKind { Connection, Keyspace, Folder, Table, View, Index, Type, Function, Aggregate, Column }
 
 public sealed partial class NodeVm(NodeKind kind, string title, ConnectionVm connection) : ObservableObject
 {
@@ -88,7 +88,8 @@ public sealed partial class NodeVm(NodeKind kind, string title, ConnectionVm con
         if (filtering)
         {
             bool Has(string name) => name.Contains(filter, StringComparison.OrdinalIgnoreCase);
-            var inside = connection.Schema.Keyspaces.Any(k => Has(k.Name) || k.Tables.Concat(k.Views).Any(t => Has(t.Name)) || k.Indexes.Any(i => Has(i.Name)) || k.Types.Any(t => Has(t.Name)));
+            var inside = connection.Schema.Keyspaces.Any(k => Has(k.Name) || k.Tables.Concat(k.Views).Any(t => Has(t.Name)) || k.Indexes.Any(i => Has(i.Name)) || k.Types.Any(t => Has(t.Name))
+                || k.Functions.Any(f => Has(f.Signature)) || k.Aggregates.Any(a => Has(a.Signature)));
             // Prefer the matches inside; a connection found only by its name is shown whole.
             if (!inside) return Has(connection.Profile.Name) ? Build(connection, "", expanded) : null;
         }
@@ -128,7 +129,9 @@ public sealed partial class NodeVm(NodeKind kind, string title, ConnectionVm con
                 Folder("Materialized views", ks.Views.Select(TableNode)),
                 Folder("Indexes", ks.Indexes.Select(i => new NodeVm(NodeKind.Index, i.Name, connection) { Keyspace = ks, Detail = $"{i.Table} ({i.Target})" })),
                 Folder("Types", ks.Types.Select(t => new NodeVm(NodeKind.Type, t.Name, connection)
-                    { Keyspace = ks, Detail = string.Join(", ", t.Fields.Select(f => f.Name)) }))
+                    { Keyspace = ks, Detail = string.Join(", ", t.Fields.Select(f => f.Name)) })),
+                Folder("Functions", ks.Functions.Select(f => new NodeVm(NodeKind.Function, f.Signature, connection) { Keyspace = ks, Detail = f.ReturnType.ToString() })),
+                Folder("Aggregates", ks.Aggregates.Select(a => new NodeVm(NodeKind.Aggregate, a.Signature, connection) { Keyspace = ks, Detail = a.ReturnType.ToString() }))
             ];
             var visible = folders.Where(f => f.Children.Count > 0 || (f.Title == "Tables" && !filtering)).ToArray();
             if (filtering && !whole && visible.Length == 0) continue;

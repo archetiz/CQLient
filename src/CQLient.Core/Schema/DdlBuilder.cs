@@ -165,6 +165,25 @@ public static class DdlBuilder
     public static string Drop(string kind, string keyspace, string? name = null) =>
         $"DROP {kind} {(name is null ? CqlName.Quote(keyspace) : CqlName.Quote(keyspace, name))};";
 
+    public static string CreateFunction(FunctionInfo f)
+    {
+        // Between dollars nothing needs escaping, as long as the body cannot end the quote itself.
+        var body = f.Body.Contains("$$") || f.Body.StartsWith('$') || f.Body.EndsWith('$') ? CqlName.QuoteText(f.Body) : $"$${f.Body}$$";
+        return $"CREATE FUNCTION {CqlName.Quote(f.Keyspace, f.Name)}({string.Join(", ", f.Arguments.Select(a => $"{CqlName.Quote(a.Name)} {FunctionInfo.Plain(a.Type)}"))})\n"
+            + $"    {(f.CalledOnNull ? "CALLED" : "RETURNS NULL")} ON NULL INPUT\n    RETURNS {FunctionInfo.Plain(f.ReturnType)}\n    LANGUAGE {f.Language}\n    AS {body};";
+    }
+
+    public static string CreateAggregate(AggregateInfo a) =>
+        $"CREATE AGGREGATE {CqlName.Quote(a.Keyspace, a.Name)}({string.Join(", ", a.Arguments.Select(FunctionInfo.Plain))})\n"
+        + $"    SFUNC {CqlName.Quote(a.StateFunction)}\n    STYPE {FunctionInfo.Plain(a.StateType)}"
+        + (a.ReduceFunction is null ? "" : $"\n    REDUCEFUNC {CqlName.Quote(a.ReduceFunction)}")
+        + (a.FinalFunction is null ? "" : $"\n    FINALFUNC {CqlName.Quote(a.FinalFunction)}")
+        + (a.InitialState is null ? "" : $"\n    INITCOND {a.InitialState}") + ";";
+
+    // The types are always given, because the server refuses a bare name that several share.
+    public static string DropFunction(FunctionInfo f) => $"DROP FUNCTION {CqlName.Quote(f.Keyspace)}.{FunctionInfo.SignatureOf(CqlName.Quote(f.Name), f.Arguments.Select(a => a.Type))};";
+    public static string DropAggregate(AggregateInfo a) => $"DROP AGGREGATE {CqlName.Quote(a.Keyspace)}.{FunctionInfo.SignatureOf(CqlName.Quote(a.Name), a.Arguments)};";
+
     public static string Truncate(TableInfo table) => $"TRUNCATE {table.QualifiedName};";
 
     /// <summary>Best-effort DDL for servers without DESCRIBE support.</summary>
