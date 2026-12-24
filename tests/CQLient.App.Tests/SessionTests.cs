@@ -205,6 +205,8 @@ public class SessionTests
         await first.ConnectAsync(connection);
         await first.OpenFunctionAsync(connection, "shop", "area(double)");
         await first.OpenAggregateAsync(connection, "shop", "product(int)");
+        await first.OpenRolesAsync(connection);
+        first.SelectedTab = first.Tabs[1];
         await first.SaveSessionAsync();
         Assert.Equal(3, SavedSession.Load(firstDialogs.SavePath!).Version);
 
@@ -213,6 +215,7 @@ public class SessionTests
         Assert.Empty(dialogs.Shown);
         Assert.Contains("return r * r", Assert.IsType<FunctionTabVm>(main.Tabs[0]).Ddl); // the right one of the two
         Assert.Equal("area(int, int)", Assert.Single(Assert.IsType<AggregateTabVm>(main.SelectedTab).Links).Name);
+        Assert.IsType<RolesTabVm>(main.Tabs[2]);
 
         var (other, otherDialogs, server) = Start(folder);
         server.Schema = Shop(hasObjects: false);

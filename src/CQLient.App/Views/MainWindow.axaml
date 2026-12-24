@@ -5,6 +5,7 @@
   <Window.DataTemplates>
     <DataTemplate DataType="vm:TableTabVm"><v:TableTabView /></DataTemplate>
     <DataTemplate DataType="vm:QueryTabVm"><v:QueryTabView /></DataTemplate>
+    <DataTemplate DataType="vm:RolesTabVm"><v:RolesTabView /></DataTemplate>
     <DataTemplate DataType="vm:ObjectTabVm"><v:ObjectTabView /></DataTemplate>
   </Window.DataTemplates>
   <DockPanel>

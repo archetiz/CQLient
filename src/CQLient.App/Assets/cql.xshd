@@ -9,11 +9,11 @@
     <Span color="String" multiline="true" begin="\$\$" end="\$\$" />
     <Span multiline="true" begin="&quot;" end="&quot;" />
     <Keywords color="Keyword">
-      <Word>add</Word><Word>aggregate</Word><Word>allow</Word><Word>alter</Word><Word>and</Word><Word>ann</Word><Word>apply</Word><Word>as</Word><Word>asc</Word><Word>batch</Word><Word>begin</Word><Word>by</Word><Word>called</Word>
+      <Word>add</Word><Word>aggregate</Word><Word>all</Word><Word>allow</Word><Word>alter</Word><Word>and</Word><Word>ann</Word><Word>apply</Word><Word>as</Word><Word>asc</Word><Word>batch</Word><Word>begin</Word><Word>by</Word><Word>called</Word>
       <Word>cast</Word><Word>clustering</Word><Word>contains</Word><Word>create</Word><Word>custom</Word><Word>delete</Word><Word>desc</Word><Word>describe</Word><Word>distinct</Word><Word>drop</Word>
       <Word>exists</Word><Word>false</Word><Word>filtering</Word><Word>finalfunc</Word><Word>from</Word><Word>function</Word><Word>grant</Word><Word>group</Word><Word>if</Word><Word>in</Word><Word>index</Word><Word>initcond</Word><Word>input</Word><Word>insert</Word>
-      <Word>into</Word><Word>is</Word><Word>json</Word><Word>key</Word><Word>keyspace</Word><Word>language</Word><Word>like</Word><Word>limit</Word><Word>materialized</Word><Word>not</Word><Word>null</Word><Word>of</Word><Word>on</Word><Word>or</Word><Word>order</Word>
-      <Word>partition</Word><Word>per</Word><Word>primary</Word><Word>reducefunc</Word><Word>rename</Word><Word>replace</Word><Word>returns</Word><Word>revoke</Word><Word>role</Word><Word>select</Word><Word>set</Word><Word>sfunc</Word><Word>static</Word><Word>stype</Word><Word>table</Word><Word>to</Word>
+      <Word>into</Word><Word>is</Word><Word>json</Word><Word>key</Word><Word>keyspace</Word><Word>language</Word><Word>like</Word><Word>limit</Word><Word>login</Word><Word>materialized</Word><Word>not</Word><Word>null</Word><Word>of</Word><Word>on</Word><Word>or</Word><Word>order</Word>
+      <Word>partition</Word><Word>password</Word><Word>per</Word><Word>permission</Word><Word>permissions</Word><Word>primary</Word><Word>reducefunc</Word><Word>rename</Word><Word>replace</Word><Word>returns</Word><Word>revoke</Word><Word>role</Word><Word>select</Word><Word>set</Word><Word>sfunc</Word><Word>static</Word><Word>stype</Word><Word>superuser</Word><Word>table</Word><Word>to</Word>
       <Word>token</Word><Word>true</Word><Word>truncate</Word><Word>ttl</Word><Word>type</Word><Word>unlogged</Word><Word>update</Word><Word>use</Word><Word>using</Word><Word>values</Word><Word>view</Word><Word>where</Word><Word>with</Word>
     </Keywords>
     <Keywords color="Type">

@@ -16,6 +16,10 @@
     <DataTemplate DataType="vm:ConfirmVm">
       <StackPanel Classes="form">
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        <Border Background="{DynamicResource DangerWash}" BorderBrush="{DynamicResource Danger}" BorderThickness="3,0,0,0" Padding="10,8" Margin="0,4"
+                IsVisible="{Binding Warning, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{Binding Warning}" Foreground="{DynamicResource Danger}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        </Border>
         <TextBox Classes="code" Text="{Binding Detail, Mode=OneWay}" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" MaxHeight="220" />
         <StackPanel Spacing="6" Margin="0,8,0,0" IsVisible="{Binding RequiredText, Converter={x:Static ObjectConverters.IsNotNull}}">
           <StackPanel Orientation="Horizontal" Spacing="5">
@@ -296,6 +300,42 @@
                    Text="ScyllaDB needs a keyspace with tablets for this index, and its vector search service to run searches." />
         <TextBlock Classes="label" Text="Index name (empty to generate one)" />
         <TextBox Text="{Binding Name}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:RoleDialogVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Name" />
+        <TextBox Text="{Binding Name}" IsEnabled="{Binding IsNew}" />
+        <TextBlock Classes="label" Text="{Binding PasswordLabel}" />
+        <TextBox PasswordChar="•" Text="{Binding Password}" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="The statement below hides the password; the server gets the real one. It is not saved anywhere." IsVisible="{Binding HasPassword}" />
+        <CheckBox Content="Can log in" IsChecked="{Binding CanLogin}" />
+        <CheckBox Content="Superuser (may do everything)" IsChecked="{Binding IsSuperuser}" />
+        <TextBlock Classes="error" Text="{Binding SuperuserWarning}" IsVisible="{Binding LosesSuperuser}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:GrantRoleVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="Role whose permissions to pass on" />
+        <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" HorizontalAlignment="Stretch" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="vm:GrantPermissionVm">
+      <StackPanel Classes="form">
+        <TextBlock Classes="label" Text="On" />
+        <ComboBox ItemsSource="{x:Static vm:GrantPermissionVm.Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate><DataTemplate x:DataType="sch:ResourceKind"><TextBlock Text="{Binding Converter={x:Static vm:Labels.Resource}}" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Classes="label" Text="Keyspace" IsVisible="{Binding HasKeyspace}" />
+        <ComboBox ItemsSource="{Binding Keyspaces}" SelectedItem="{Binding Keyspace}" HorizontalAlignment="Stretch" IsVisible="{Binding HasKeyspace}" />
+        <TextBlock Classes="label" Text="{Binding ItemLabel}" IsVisible="{Binding HasItem}" />
+        <ComboBox ItemsSource="{Binding Items}" SelectedItem="{Binding Item}" HorizontalAlignment="Stretch" IsVisible="{Binding HasItem}" />
+        <TextBlock Classes="label" Text="Permission" />
+        <ComboBox ItemsSource="{Binding Permissions}" SelectedItem="{Binding Permission}" HorizontalAlignment="Stretch" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="MODIFY covers INSERT, UPDATE, DELETE and TRUNCATE. AUTHORIZE allows granting and revoking permissions." />
       </StackPanel>
     </DataTemplate>
 

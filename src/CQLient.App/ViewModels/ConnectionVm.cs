@@ -60,10 +60,12 @@ public sealed partial class ConnectionVm(ConnectionProfile profile) : Observable
 
     public async Task ExecuteDdlAsync(string cql)
     {
-        if (Session is null) throw new InvalidOperationException("Not connected.");
-        await Session.ExecuteAsync(new(cql) { Timeout = TimeSpan.FromMinutes(1) });
+        await ExecuteAsync(cql);
         await ReloadSchemaAsync();
     }
+
+    /// <summary>Runs a statement that does not affect the schema.</summary>
+    public Task ExecuteAsync(string cql) => Session?.ExecuteAsync(new(cql) { Timeout = TimeSpan.FromMinutes(1) }) ?? throw new InvalidOperationException("Not connected.");
 }
 
 public enum NodeKind { Connection, Keyspace, Folder, Table, View, Index, Type, Function, Aggregate, Column }

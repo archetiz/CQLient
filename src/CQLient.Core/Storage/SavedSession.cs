@@ -17,6 +17,7 @@ public sealed record SavedConnection(Guid Id, string Name, string Hosts);
 [JsonDerivedType(typeof(SavedIndexTab), "Index")]
 [JsonDerivedType(typeof(SavedFunctionTab), "Function")]
 [JsonDerivedType(typeof(SavedAggregateTab), "Aggregate")]
+[JsonDerivedType(typeof(SavedRolesTab), "Roles")]
 public abstract record SavedTab(SavedConnection Connection);
 
 /// <param name="IsUnsaved">The text was neither run nor saved to a file of the user's; only the last session records this.</param>
@@ -40,17 +41,20 @@ public sealed record SavedFunctionTab(SavedConnection Connection, string Keyspac
 /// <param name="Name">The signature, e.g. average(int).</param>
 public sealed record SavedAggregateTab(SavedConnection Connection, string Keyspace, string Name) : SavedObjectTab(Connection, Keyspace, Name);
 
+/// <summary>The roles of a server, which are read again.</summary>
+public sealed record SavedRolesTab(SavedConnection Connection) : SavedTab(Connection);
+
 /// <summary>The open tabs, in order.</summary>
 /// <param name="IsUnsaved">Differs from the file the user saved, if any; only the last session records this.</param>
 public sealed partial record SavedSession(int Version, int SelectedTab, IReadOnlyList<SavedTab> Tabs, bool IsUnsaved = false)
 {
     public const string Extension = "cqlsession";
-    /// <summary>Version 2 added type and index tabs, version 3 function and aggregate tabs.</summary>
+    /// <summary>Version 2 added type and index tabs, version 3 function, aggregate and roles tabs.</summary>
     public const int CurrentVersion = 3;
     /// <summary>The oldest version that can hold these tabs, so older releases still open the sessions they understand.</summary>
     public static int VersionFor(IEnumerable<SavedTab> tabs) => tabs.Select(t => t switch
     {
-        SavedFunctionTab or SavedAggregateTab => 3,
+        SavedFunctionTab or SavedAggregateTab or SavedRolesTab => 3,
         SavedObjectTab => 2,
         _ => 1
     }).DefaultIfEmpty(1).Max();
@@ -135,7 +139,7 @@ public sealed partial record SavedSession(int Version, int SelectedTab, IReadOnl
                     throw new FormatException(Newer);
             // The serializer lets null list elements through.
             if (JsonSerializer.Deserialize<SavedSession>(text, Json) is { } session
-                && session.Tabs.All(t => t is SavedQueryTab or SavedObjectTab || (t is SavedTableTab table && table.Filters.All(f => f is not null))))
+                && session.Tabs.All(t => t is SavedQueryTab or SavedObjectTab or SavedRolesTab || (t is SavedTableTab table && table.Filters.All(f => f is not null))))
                 return session;
         }
         catch (Exception e) when (e is JsonException or NotSupportedException or InvalidDataException) { }

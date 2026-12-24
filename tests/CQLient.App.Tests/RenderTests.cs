@@ -134,6 +134,38 @@ public class RenderTests
     }
 
     [AvaloniaFact]
+    public async Task Roles_are_shown_with_their_permissions()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.AddRoles();
+        var window = new MainWindow { Width = 1280, Height = 820 };
+        window.Attach(w.Main);
+        window.Show();
+        await w.Main.OpenRolesAsync(w.Connection);
+        await Capture(window, "16-roles-member");
+        var tab = (RolesTabVm)w.Main.SelectedTab!;
+        tab.SelectedRole = tab.Roles[2];
+        await InteractionTests.Until(() => tab.HasDetails);
+        await Capture(window, "17-roles");
+        var chips = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.CommandParameter is PermissionItem).ToArray();
+        w.Dialogs.Answer = _ => false;
+        await tab.DropCommand.ExecuteAsync(null);
+        var drop = new DialogWindow { DataContext = w.Dialogs.Shown.Last() };
+        drop.Show();
+        await Capture(drop, "19-drop-role-dark");
+        w.Main.Theme = "Light";
+        await Capture(drop, "19-drop-role");
+        w.Main.Theme = "Dark";
+        drop.Close();
+        Assert.Equal(6, chips.Length); // four permissions and two times all of them
+        Assert.All(chips, c => Assert.NotNull(c.Command));
+        w.Main.Theme = "Dark";
+        await Capture(window, "18-roles-dark");
+        w.Main.Theme = "System";
+        window.Hide();
+    }
+
+    [AvaloniaFact]
     public async Task Every_dialog_renders()
     {
         await using var w = await Workspace.ConnectedAsync();
@@ -148,6 +180,7 @@ public class RenderTests
             new ConnectionDialogVm(null, new NoSecrets()), new KeyspaceDialogVm(w.Connection) { Name = "shop" }, draft, new TypeDialogVm(w.Connection, ks),
             new AddColumnVm(w.Connection, readings), new IndexDialogVm(w.Connection, readings), new ViewDialogVm(w.Connection, readings) { Name = "by_humidity" }, new TableOptionsVm(w.Connection, readings),
             new RenameColumnVm(w.Connection, readings, "at"), new AddFieldVm(w.Connection, place), new RenameFieldVm(w.Connection, place, "street"),
+            new RoleDialogVm(w.Connection) { Name = "ann", Password = "secret" }, new GrantRoleVm(w.Connection, "ann", ["reader"]), new GrantPermissionVm(w.Connection, "ann", ["reader"]) { Kind = ResourceKind.Table },
             new ExportVm(new("readings", [], [], null, readings), w.Dialogs), new PasswordVm("admin", "prod"),
             new ConfirmVm("Drop table orders?", "The table and all of its data will be deleted. This cannot be undone.", "Drop") { RequiredText = "orders", Detail = "DROP TABLE shop.orders;", IsDanger = true },
             new ReviewVm(["A;", "B;"], () => Task.FromResult(true), "BEGIN BATCH\nA;\nB;\nAPPLY BATCH;"), new ValueVm("tags", "{\n  \"a\": 1\n}", w.Dialogs)

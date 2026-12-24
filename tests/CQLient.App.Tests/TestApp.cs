@@ -102,6 +102,21 @@ public sealed class Workspace : IAsyncDisposable
         select new object?[] { station.name, new DateTimeOffset(2025, 6, 1, 0, 0, 0, TimeSpan.Zero).AddHours(h), 60 + (h * 7 + station.i * 5) % 30, h % 5 == 0 ? "checked" : null,
             new CqlSequence(["auto", $"v{station.i}"]), Math.Round(14 + station.i * 2 + 6 * Math.Sin((h - 8) / 24.0 * 2 * Math.PI), 1) };
 
+    /// <summary>Two roles; the reader may read demo.people and run something this app does not know.</summary>
+    public void AddRoles()
+    {
+        ResultColumn Text(string name) => new(name, CqlType.Of("text"));
+        ResultColumn[] roles = [Text("role"), new("super", CqlType.Of("boolean")), new("login", CqlType.Of("boolean"))], permissions = [Text("role"), Text("resource"), Text("permission")];
+        Server.Reply("LIST ROLES", [["reader", false, false], ["Ann", false, true], ["admin", true, true]], roles);
+        Server.Reply("LIST ROLES OF", [], roles);
+        Server.Reply("LIST ROLES OF \"Ann\"", [["reader", false, false], ["Ann", false, true]], roles);
+        Server.Reply("LIST ALL PERMISSIONS", [], permissions);
+        Server.Reply("LIST ALL PERMISSIONS OF \"Ann\"", [["Ann", "<table demo.people>", "ALTER"], ["reader", "<table demo.people>", "SELECT"], ["reader", "<table demo.people>", "MODIFY"],
+            ["reader", "<keyspace demo>", "SELECT"]], permissions);
+        Server.Reply("LIST ALL PERMISSIONS OF reader", [["reader", "<table demo.people>", "SELECT"], ["reader", "<table demo.people>", "MODIFY"], ["reader", "<all mbeans>", "EXECUTE"],
+            ["reader", "<keyspace demo>", "SELECT"]], permissions);
+    }
+
     public TableInfo Table(string name) => Connection.Schema.Table(Keyspace, name)!;
 
     public async ValueTask DisposeAsync()

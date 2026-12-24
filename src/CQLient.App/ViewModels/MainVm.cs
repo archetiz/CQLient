@@ -324,6 +324,18 @@ public sealed partial class MainVm : ObservableObject
     public Task OpenAggregateAsync(ConnectionVm connection, string keyspace, string signature) =>
         OpenObjectAsync(connection, keyspace, signature, () => new AggregateTabVm(this, connection, keyspace, signature));
 
+    public async Task OpenRolesAsync(ConnectionVm connection)
+    {
+        if (Tabs.OfType<RolesTabVm>().FirstOrDefault(t => t.Connection == connection) is { } open)
+        {
+            SelectedTab = open;
+            return;
+        }
+        var tab = new RolesTabVm(this, connection);
+        Open(tab);
+        await tab.LoadAsync();
+    }
+
     private async Task OpenObjectAsync<T>(ConnectionVm connection, string keyspace, string name, Func<T> create) where T : ObjectTabVm
     {
         if (Tabs.OfType<T>().FirstOrDefault(t => t.Connection == connection && t.Keyspace == keyspace && t.Name == name) is { } open)
@@ -474,6 +486,7 @@ public sealed partial class MainVm : ObservableObject
             {
                 SavedTableTab s => $"{s.Keyspace}.{s.Table}",
                 SavedObjectTab o => $"{o.Keyspace}.{o.Name}",
+                SavedRolesTab => $"Roles of {saved.Connection.Name}",
                 _ => ((SavedQueryTab)saved).Title
             };
             if (connections[saved.Connection] is not { IsConnected: true } connection)
@@ -509,6 +522,7 @@ public sealed partial class MainVm : ObservableObject
                 }
                 tab = known.Create();
             }
+            else if (saved is SavedRolesTab) tab = new RolesTabVm(this, connection);
             else
             {
                 tab = new QueryTabVm(this, connection, (SavedQueryTab)saved);
@@ -525,7 +539,8 @@ public sealed partial class MainVm : ObservableObject
         added(offline, alone && tabs.Count > 0);
         TabsChanged();
         if (tabs.Count > 0 || problems.Count == 0) Status = done;
-        await Task.WhenAll(tabs.OfType<TableTabVm>().Select(t => t.RefreshAsync()).Concat(tabs.OfType<ObjectTabVm>().Select(t => t.LoadAsync())));
+        await Task.WhenAll(tabs.OfType<TableTabVm>().Select(t => t.RefreshAsync()).Concat(tabs.OfType<ObjectTabVm>().Select(t => t.LoadAsync()))
+            .Concat(tabs.OfType<RolesTabVm>().Select(t => t.LoadAsync())));
         if (problems.Count > 0)
             await Dialogs.ShowAsync(new ConfirmVm(tabs.Count > 0 ? "Some tabs could not be opened" : "Could not open the session",
                 string.Join("\n", problems) + "\n\n" + hint, "Close") { IsMessage = true });
@@ -617,6 +632,7 @@ public sealed partial class MainVm : ObservableObject
                 actions.Add(new("Disconnect", () => DisconnectAsync(connection), IsEnabled: on));
                 actions.Add(new("New query", () => Sync(() => OpenQuery(connection, null, "")), IsEnabled: on));
                 actions.Add(new("New keyspace…", () => Show(() => new KeyspaceDialogVm(connection)), IsEnabled: on));
+                actions.Add(new("Roles and permissions", () => OpenRolesAsync(connection), IsEnabled: on));
                 actions.Add(new("Reload schema", () => RefreshSchemaAsync(connection), IsEnabled: on));
                 actions.Add(new("Edit connection…", () => EditConnectionAsync(connection), IsEnabled: idle));
                 actions.Add(new("Remove connection…", () => RemoveConnectionAsync(connection), true, idle));

@@ -35,6 +35,9 @@ public sealed record ServerInfo(string Product, string Version, string ClusterNa
     public bool IsScylla => Product == "ScyllaDB";
     private int Major => int.TryParse(Version.Split('.')[0], out var n) ? n : 0;
 
+    /// <summary>Whether the server can hide column values from some roles.</summary>
+    public bool HasMasking => !IsScylla && Major >= 5;
+
     /// <summary>The kinds of index this server can create on a column of this type, the usual one first.</summary>
     public IReadOnlyList<IndexType> IndexTypesFor(CqlType type)
     {

@@ -133,6 +133,65 @@ public class DataTests
         Assert.Equal(["Sum(tuple<int, bigint>, int)", "red(tuple<int, bigint>, tuple<int, bigint>)", "fin(tuple<int, bigint>)"], aggregate.Calls().Select(c => c.Signature));
     }
 
+    [Theory]
+    [InlineData("<all keyspaces>", "ALL KEYSPACES")]
+    [InlineData("<keyspace Shop>", "KEYSPACE \"Shop\"")]
+    [InlineData("<table shop.OddT>", "TABLE shop.\"OddT\"")]
+    [InlineData("<all tables in shop>", "ALL TABLES IN KEYSPACE shop")]
+    [InlineData("<all functions>", "ALL FUNCTIONS")]
+    [InlineData("<all functions in shop>", "ALL FUNCTIONS IN KEYSPACE shop")]
+    [InlineData("<function k.n()>", "FUNCTION k.n()")]
+    [InlineData("<function k.G(frozen<tuple<int, text>>, ad)>", "FUNCTION k.\"G\"(tuple<int, text>, ad)")] // Cassandra
+    [InlineData("<function k.\"G\"(frozen<tuple<int, text>>, frozen<ad>)>", "FUNCTION k.\"G\"(tuple<int, text>, ad)")] // ScyllaDB
+    [InlineData("<all roles>", "ALL ROLES")]
+    [InlineData("<role Odd Role>", "ROLE \"Odd Role\"")]
+    [InlineData("<all mbeans>", null)]
+    [InlineData("<function k.broken(>", null)]
+    [InlineData("nonsense", null)]
+    public void Listed_resources_become_cql(string listed, string? cql)
+    {
+        var resource = Resource.Parse(listed);
+        Assert.Equal(cql, resource.ToCql());
+        if (cql is null) Assert.Equal(listed, resource.Label);
+    }
+
+    [Fact]
+    public void Losing_a_role_is_followed_through_the_roles_that_have_it()
+    {
+        // c has b, b has a; d has b too, but also a directly; e is on its own.
+        var granted = new Dictionary<string, IReadOnlyList<string>> { ["a"] = [], ["b"] = ["a"], ["c"] = ["b"], ["d"] = ["b", "a"], ["e"] = [] };
+        RoleGraph graph = new(granted.Keys.Select(n => new RoleInfo(n, n == "a", false)).ToArray(), granted, []);
+        string Text(IEnumerable<RoleLoss> losses) => string.Join("; ", losses.Select(l => $"{l.Role}-{string.Join("", l.Roles)}{(l.LosesSuperuser ? "!" : "")}"));
+        Assert.Equal(["c", "d"], graph.Members("b"));
+        Assert.Equal(["b", "d"], graph.Members("a"));
+        Assert.Equal(["b", "c", "d"], graph.AllMembers("a"));
+        Assert.Equal("c-ba!; d-b", Text(graph.LossesOfDropping("b")));
+        Assert.Equal("b-a!; c-a!; d-a!", Text(graph.LossesOfDropping("a")));
+        Assert.Equal("b-a!; c-a!", Text(graph.LossesOfRevoking("a", "b")));
+        Assert.Equal("", Text(graph.LossesOfRevoking("a", "d"))); // still has it through b
+        Assert.Equal("", Text(graph.LossesOfDropping("e")));
+        Assert.Equal(["a"], graph.SuperusersOf("c"));
+        Assert.Empty(graph.SuperusersOf("a")); // is one itself
+        Assert.Equal(["b", "c", "d"], graph.SuperusersOnlyThrough("a"));
+        Assert.Empty(graph.SuperusersOnlyThrough("b"));
+    }
+
+    [Fact]
+    public void Role_statements_are_quoted_and_say_only_what_changes()
+    {
+        RoleInfo role = new("Odd", false, true);
+        Assert.Equal("CREATE ROLE \"Odd\" WITH PASSWORD = 'it''s' AND LOGIN = true AND SUPERUSER = false;", RoleBuilder.Create(role, "it's"));
+        Assert.Equal("CREATE ROLE \"Odd\" WITH LOGIN = true AND SUPERUSER = false;", RoleBuilder.Create(role, ""));
+        Assert.Throws<FormatException>(() => RoleBuilder.Create(role with { Name = "" }, null));
+        Assert.Equal("ALTER ROLE \"Odd\" WITH LOGIN = false;", RoleBuilder.Alter(role, role with { CanLogin = false }, null));
+        Assert.Equal("ALTER ROLE \"Odd\" WITH PASSWORD = 'x' AND SUPERUSER = true;", RoleBuilder.Alter(role, role with { IsSuperuser = true }, "x"));
+        Assert.Throws<FormatException>(() => RoleBuilder.Alter(role, role, ""));
+        Assert.Equal("GRANT reader TO \"Odd\";", RoleBuilder.GrantRole("reader", "Odd"));
+        Assert.Equal("REVOKE SELECT PERMISSION ON TABLE ks.t FROM \"Odd\";", RoleBuilder.Revoke("SELECT", new(ResourceKind.Table, "ks", "t"), "Odd"));
+        Assert.Equal("GRANT ALL PERMISSIONS ON ALL ROLES TO \"Odd\";", RoleBuilder.Grant(RoleBuilder.AllPermissions, new(ResourceKind.AllRoles), "Odd"));
+        Assert.Throws<FormatException>(() => RoleBuilder.Revoke("EXECUTE", Resource.Parse("<all mbeans>"), "Odd"));
+    }
+
     [Fact]
     public void Indexes_are_offered_and_written_by_kind()
     {

@@ -7,7 +7,7 @@ using CQLient.Core.Session;
 
 namespace CQLient.Integration.Tests;
 
-// Separate classes, so xUnit runs the two servers in parallel.
+// Separate classes, so xUnit runs Cassandra and ScyllaDB in parallel.
 public sealed class CassandraTests(CassandraServer live) : LiveTests(live), IClassFixture<CassandraServer>
 {
     [Fact]
@@ -74,6 +74,7 @@ public sealed class CassandraTests(CassandraServer live) : LiveTests(live), ICla
     }
 }
 
+[Collection(ScyllaDbServer.OneAtATime)]
 public sealed class ScyllaDbTests(ScyllaDbServer live) : LiveTests(live), IClassFixture<ScyllaDbServer>
 {
     [Fact]
@@ -507,6 +508,13 @@ public abstract class LiveTests(LiveServer live)
         await live.Run(DdlBuilder.DropAggregate(again));
         foreach (var function in (await Read()).Functions) await live.Run(DdlBuilder.DropFunction(function));
         Assert.Empty((await Read()).Functions);
+    }
+
+    [Fact]
+    public async Task Roles_of_a_server_without_authentication_are_explained_by_the_server()
+    {
+        try { Assert.NotEmpty(await RoleReader.RolesAsync(live.Session)); }
+        catch (Exception e) when (e is not Xunit.Sdk.XunitException) { Assert.StartsWith("This server does not check logins", RoleReader.Explain(e)); }
     }
 
     [Fact]

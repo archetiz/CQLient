@@ -80,7 +80,8 @@ public abstract class CqlDialogVm(ConnectionVm connection, string title, string 
         base.OnPropertyChanged(e);
         if (e.PropertyName is not (nameof(Preview) or nameof(Hint) or nameof(Error) or nameof(IsBusy))) Refresh();
     }
-    protected override async Task<bool> AcceptAsync() { await Connection.ExecuteDdlAsync(Preview!); return true; }
+    protected override async Task<bool> AcceptAsync() { await ExecuteAsync(); return true; }
+    protected virtual Task ExecuteAsync() => Connection.ExecuteDdlAsync(Preview!);
 
     protected static CqlType ParseType(string text) => text.Trim().Length > 0 ? CqlType.Parse(text) : throw new FormatException("Choose a type.");
 }

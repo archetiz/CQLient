@@ -24,6 +24,11 @@ public static class Labels
     {
         IndexType.Sai => "Storage-attached (SAI)", IndexType.Vector => "Vector search", _ => "Standard secondary index"
     });
+    public static readonly FuncValueConverter<ResourceKind, string> Resource = new(k => k switch
+    {
+        ResourceKind.AllKeyspaces => "All keyspaces", ResourceKind.AllFunctions => "All functions", ResourceKind.KeyspaceFunctions => "All functions in a keyspace",
+        ResourceKind.AllRoles => "All roles", _ => k.ToString()
+    });
     public static readonly FuncValueConverter<TimeSpan, string> Milliseconds = new(t => $"{t.TotalMilliseconds:N3} ms");
     public static readonly FuncValueConverter<DateTimeOffset, string> LocalTime = new(t => t.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
 }

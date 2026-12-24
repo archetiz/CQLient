@@ -70,6 +70,8 @@ public sealed partial class ConfirmVm(string title, string message, string okTex
     /// <summary>When set, the user must type this before the action is allowed.</summary>
     public string? RequiredText { get; init; }
     public string? Detail { get; init; }
+    /// <summary>A consequence that is easy to miss, shown highlighted.</summary>
+    public string? Warning { get; init; }
     public bool IsMessage { get; init; }
     public override bool CanCancel => !IsMessage;
     [ObservableProperty] private string _typed = "";

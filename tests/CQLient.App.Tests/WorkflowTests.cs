@@ -5,6 +5,7 @@ using CQLient.Core.Cql;
 using CQLient.Core.Data;
 using CQLient.Core.Export;
 using CQLient.Core.Schema;
+using CQLient.Core.Session;
 
 namespace CQLient.App.Tests;
 
@@ -576,6 +577,184 @@ public class WorkflowTests
         Assert.DoesNotContain(w.Main.Tree[0].Children.Single(k => k.Title == w.Keyspace).Children, f => f.Title == "Aggregates");
         w.Main.Filter = "are";
         Assert.Equal(["area(double)"], Folder("Functions").Children.Select(n => n.Title));
+    }
+
+    [AvaloniaFact]
+    public async Task Roles_and_permissions_are_managed()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.AddRoles();
+        await w.Main.ActionsFor(w.Main.Tree[0]).Single(a => a.Label == "Roles and permissions").Run();
+        var tab = Assert.IsType<RolesTabVm>(w.Main.SelectedTab);
+        Assert.Equal(["Ann", "admin", "reader"], tab.Roles.Select(r => r.Name));
+        Assert.Equal(("Ann", "reader"), (tab.SelectedRole!.Name, tab.Memberships.Single()));
+        // Ann's own permission can be revoked; those through the reader role are listed apart, with where they come from.
+        Assert.Equal("ALTER", Assert.Single(Assert.Single(tab.Permissions).Permissions).Permission);
+        Assert.Equal(["Keyspace demo: SELECT from reader", "Table demo.people: SELECT, MODIFY from reader"], tab.Inherited.Select(i => $"{i.Label}: {i.Permissions} from {i.Role}"));
+        tab.GoToCommand.Execute("reader");
+        await InteractionTests.Until(() => tab.HasDetails);
+        Assert.Equal(("reader", false), (tab.SelectedRole.Name, tab.HasInherited));
+        Assert.Equal(["Keyspace demo: SELECT", "Table demo.people: SELECT, MODIFY", "<all mbeans>: EXECUTE"], tab.Permissions.Select(g => $"{g.Label}: {string.Join(", ", g.Permissions.Select(p => p.Permission))}"));
+        Assert.Equal([true, true, false], tab.Permissions.Select(g => g.CanRevoke));
+
+        // Revoking shows its statement first; what cannot be named in CQL is left alone.
+        string Last() => w.Server.Executed.Last(c => !c.StartsWith("LIST"));
+        await tab.RevokeCommand.ExecuteAsync(tab.Permissions[2].Permissions[0]);
+        Assert.Empty(w.Dialogs.Shown);
+        await tab.RevokeCommand.ExecuteAsync(tab.Permissions[1].Permissions[1]);
+        Assert.Equal("REVOKE MODIFY PERMISSION ON TABLE demo.people FROM reader;", Last());
+        Assert.Equal(Last(), ((ConfirmVm)w.Dialogs.Shown.Single()).Detail);
+        Assert.Equal("reader", tab.SelectedRole!.Name); // still selected after reloading
+        await tab.RevokeCommand.ExecuteAsync(tab.Permissions[1].All);
+        Assert.Equal("REVOKE ALL PERMISSIONS ON TABLE demo.people FROM reader;", Last());
+
+        w.Dialogs.Answer = d =>
+        {
+            var grant = Assert.IsType<GrantPermissionVm>(d);
+            Assert.Equal("GRANT SELECT PERMISSION ON KEYSPACE demo TO reader;", grant.Preview);
+            grant.Permission = "CREATE";
+            grant.Kind = ResourceKind.Table; // a table has no CREATE
+            Assert.Equal(["people", "readings"], grant.Items);
+            Assert.Equal("SELECT", grant.Permission);
+            grant.Kind = ResourceKind.Function;
+            Assert.Contains("no function", grant.Hint);
+            (grant.Kind, grant.Item, grant.Permission) = (ResourceKind.Role, "Ann", "DROP");
+            return true;
+        };
+        await tab.GrantCommand.ExecuteAsync(null);
+        Assert.Equal("GRANT DROP PERMISSION ON ROLE \"Ann\" TO reader;", Last());
+        w.Dialogs.Answer = d => { Assert.Equal(["Ann", "admin"], Assert.IsType<GrantRoleVm>(d).Roles); return true; };
+        await tab.JoinCommand.ExecuteAsync(null);
+        Assert.Equal("GRANT \"Ann\" TO reader;", Last());
+
+        w.Dialogs.Answer = _ => true;
+        await tab.DropCommand.ExecuteAsync(null); // the name was not typed
+        Assert.DoesNotContain(w.Server.Executed, c => c.StartsWith("DROP"));
+        w.Dialogs.Answer = d => { ((ConfirmVm)d).Typed = "reader"; return true; };
+        await tab.DropCommand.ExecuteAsync(null);
+        Assert.Equal("DROP ROLE reader;", Last());
+
+        // A user who may not see a role's permissions gets the server's answer, and the list stays.
+        w.Server.Reply("LIST ALL PERMISSIONS OF admin", () => throw new InvalidOperationException("You are not authorized to view admin's permissions"));
+        tab.SelectedRole = tab.Roles[1];
+        await InteractionTests.Until(() => tab.Error is not null);
+        Assert.Equal((3, false, false), (tab.Roles.Count, tab.HasDetails, tab.HasNoPermissions));
+        tab.SelectedRole = tab.Roles[0];
+        await InteractionTests.Until(() => tab.HasDetails);
+        Assert.Null(tab.Error);
+    }
+
+    [AvaloniaFact]
+    public async Task Dropping_or_revoking_names_the_roles_it_affects()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.AddRoles();
+        ResultColumn[] columns = [new("role", CqlType.Of("text"))];
+        // Ann has reader; at first nobody has Ann.
+        await w.Main.OpenRolesAsync(w.Connection);
+        var tab = (RolesTabVm)w.Main.SelectedTab!;
+        Assert.True(tab.HasNoMembers);
+        // Someone else grants Ann to admin while the tab is open.
+        w.Server.Reply("LIST ROLES OF admin", [["admin"], ["Ann"]], columns);
+        w.Dialogs.Answer = _ => false;
+        string Message() => ((ConfirmVm)w.Dialogs.Shown.Last()).Message;
+        string? Warning() => ((ConfirmVm)w.Dialogs.Shown.Last()).Warning;
+
+        await tab.DropCommand.ExecuteAsync(null);
+        Assert.Equal("Other roles lose permissions too:\n• admin loses the permissions of Ann, reader", Warning());
+        await tab.LeaveCommand.ExecuteAsync("reader");
+        Assert.StartsWith("Ann loses the permissions of reader.", Message());
+        Assert.Contains("• admin loses the permissions of reader", Warning());
+        await tab.RevokeCommand.ExecuteAsync(tab.Permissions[0].All);
+        Assert.Contains("because they have Ann: admin", Warning());
+
+        await tab.LoadAsync();
+        Assert.Equal(["admin"], tab.Members);
+        tab.GoToCommand.Execute("reader");
+        await InteractionTests.Until(() => tab.HasDetails);
+        Assert.Equal("Ann", tab.Members.Single());
+        Assert.Contains("also: admin", tab.MemberNote);
+        tab.GoToCommand.Execute("admin");
+        await InteractionTests.Until(() => tab.HasDetails);
+        await tab.DropCommand.ExecuteAsync(null);
+        Assert.Contains("No other role is known to be affected", Message());
+        Assert.Null(Warning());
+        Assert.DoesNotContain(w.Server.Executed, c => c.StartsWith("DROP") || c.StartsWith("REVOKE"));
+    }
+
+    [AvaloniaFact]
+    public async Task Superusers_through_other_roles_are_named()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.AddRoles();
+        w.Server.Reply("LIST ROLES OF \"Ann\"", [["Ann"], ["admin"]], new ResultColumn("role", CqlType.Of("text")));
+        await w.Main.OpenRolesAsync(w.Connection);
+        var tab = (RolesTabVm)w.Main.SelectedTab!;
+        Assert.StartsWith("Can log in. Superuser through admin:", tab.Summary);
+        w.Dialogs.Answer = _ => false;
+        await tab.LeaveCommand.ExecuteAsync("admin");
+        Assert.Contains("and with them superuser status", ((ConfirmVm)w.Dialogs.Shown.Last()).Message);
+        tab.GoToCommand.Execute("admin");
+        await InteractionTests.Until(() => tab.HasDetails);
+        await tab.DropCommand.ExecuteAsync(null);
+        Assert.Contains("and with them superuser status", ((ConfirmVm)w.Dialogs.Shown.Last()).Warning);
+        await tab.AlterCommand.ExecuteAsync(null);
+        Assert.EndsWith("lose that status too: Ann.", ((RoleDialogVm)w.Dialogs.Shown.Last()).SuperuserWarning);
+    }
+
+    [AvaloniaFact]
+    public async Task Servers_without_logins_or_permissions_are_explained()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.AddRoles();
+        w.Server.Reply("LIST ALL PERMISSIONS", () => throw new InvalidOperationException("LIST PERMISSIONS operation is not supported by AllowAllAuthorizer"));
+        await w.Main.OpenRolesAsync(w.Connection);
+        var tab = (RolesTabVm)w.Main.SelectedTab!;
+        Assert.StartsWith("This server checks logins but not permissions", tab.Error);
+        Assert.Equal(("reader", true), (tab.Memberships.Single(), tab.HasDetails)); // roles still work
+
+        w.Server.Reply("LIST ROLES", () => throw new InvalidOperationException("You have to be logged in and not anonymous to perform this request"));
+        await tab.LoadAsync();
+        Assert.StartsWith("This server does not check logins", tab.Error);
+    }
+
+    [AvaloniaFact]
+    public async Task Passwords_of_roles_are_sent_but_never_shown_or_kept()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        w.AddRoles();
+        await w.Main.OpenRolesAsync(w.Connection);
+        var tab = (RolesTabVm)w.Main.SelectedTab!;
+        const string secret = "s3cret'word";
+        w.Dialogs.Answer = d =>
+        {
+            var role = Assert.IsType<RoleDialogVm>(d);
+            (role.Name, role.Password) = ("bob", secret);
+            Assert.Equal("CREATE ROLE bob WITH PASSWORD = '••••••' AND LOGIN = true AND SUPERUSER = false;", role.Preview);
+            return true;
+        };
+        await tab.CreateCommand.ExecuteAsync(null);
+        Assert.Contains("CREATE ROLE bob WITH PASSWORD = 's3cret''word' AND LOGIN = true AND SUPERUSER = false;", w.Server.Executed);
+
+        tab.SelectedRole = tab.Roles.Single(r => r.Name == "admin");
+        w.Dialogs.Answer = d =>
+        {
+            var role = Assert.IsType<RoleDialogVm>(d);
+            Assert.Contains("Nothing", role.Hint);
+            role.IsSuperuser = false;
+            Assert.True(role.LosesSuperuser);
+            role.IsSuperuser = true;
+            role.Password = secret;
+            Assert.Equal("ALTER ROLE admin WITH PASSWORD = '••••••';", role.Preview);
+            return true;
+        };
+        await tab.AlterCommand.ExecuteAsync(null);
+        Assert.Contains("ALTER ROLE admin WITH PASSWORD = 's3cret''word';", w.Server.Executed);
+
+        Assert.DoesNotContain(w.Main.History, h => h.Cql.Contains("s3cret"));
+        Assert.DoesNotContain("s3cret", w.Main.Status);
+        await w.Main.ShutdownAsync();
+        Assert.All(Directory.GetFiles(w.Folder, "*", SearchOption.AllDirectories), f => Assert.DoesNotContain("s3cret", File.ReadAllText(f)));
     }
 
     [AvaloniaFact]

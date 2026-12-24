@@ -1,0 +1,119 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CQLient.App.ViewModels" xmlns:v="using:CQLient.App.Views" xmlns:s="using:CQLient.Core.Schema"
+             x:Class="CQLient.App.Views.RolesTabView" x:DataType="vm:RolesTabVm">
+  <DockPanel>
+    <Border Classes="errorBar" DockPanel.Dock="Top" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <SelectableTextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
+    </Border>
+    <Border Classes="bar" DockPanel.Dock="Top">
+      <WrapPanel ItemSpacing="6" LineSpacing="6">
+        <Button Content="New role…" Command="{Binding CreateCommand}" />
+        <Button Content="Alter role…" Command="{Binding AlterCommand}" />
+        <Button Classes="danger" Content="Drop role…" Command="{Binding DropCommand}" />
+        <Button Content="Reload" Command="{Binding LoadCommand}" />
+      </WrapPanel>
+    </Border>
+    <Grid ColumnDefinitions="230,4,*">
+      <ListBox Name="RoleList" ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}" Background="{DynamicResource Surface}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="s:RoleInfo">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <PathIcon Data="{Binding Converter={x:Static v:IconConverter.Instance}, ConverterParameter=Role}" Width="13" Height="13" Foreground="{DynamicResource Accent}" />
+              <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+              <TextBlock Classes="muted" Text="superuser" FontSize="11.5" VerticalAlignment="Center" IsVisible="{Binding IsSuperuser}" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <GridSplitter Grid.Column="1" Background="{DynamicResource Line}" />
+      <ScrollViewer Grid.Column="2" Background="{DynamicResource Surface}">
+        <StackPanel Margin="16,12" Spacing="8" MaxWidth="900" HorizontalAlignment="Left" IsVisible="{Binding HasRole}">
+          <TextBlock Classes="heading" Text="{Binding SelectedRole.Name}" />
+          <TextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
+
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,16,0,0">
+            <TextBlock Classes="heading" Text="Has the permissions of" VerticalAlignment="Center" />
+            <Button Content="Grant role…" Command="{Binding JoinCommand}" IsEnabled="{Binding HasDetails}" />
+          </StackPanel>
+          <TextBlock Classes="muted" Text="No other roles" IsVisible="{Binding HasNoMemberships}" />
+          <ItemsControl ItemsSource="{Binding Memberships}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Button ToolTip.Tip="Revoke this role" Command="{Binding $parent[ItemsControl].((vm:RolesTabVm)DataContext).LeaveCommand}" CommandParameter="{Binding}">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding}" /><TextBlock Classes="muted" Text="✕" FontSize="10" VerticalAlignment="Center" /></StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Classes="heading" Text="Gives its permissions to" Margin="0,16,0,0" />
+          <TextBlock Classes="muted" Text="No other roles" IsVisible="{Binding HasNoMembers}" />
+          <ItemsControl ItemsSource="{Binding Members}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Button Classes="flat" Padding="0,2" Content="{Binding}" Foreground="{DynamicResource Accent}" ToolTip.Tip="Show this role"
+                        Command="{Binding $parent[ItemsControl].((vm:RolesTabVm)DataContext).GoToCommand}" CommandParameter="{Binding}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" Text="{Binding MemberNote}" TextWrapping="Wrap" IsVisible="{Binding MemberNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,16,0,0">
+            <TextBlock Classes="heading" Text="Own permissions" VerticalAlignment="Center" />
+            <Button Content="Grant permission…" Command="{Binding GrantCommand}" IsEnabled="{Binding HasDetails}" />
+          </StackPanel>
+          <TextBlock Classes="muted" Text="None" IsVisible="{Binding HasNoPermissions}" />
+          <ItemsControl ItemsSource="{Binding Permissions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PermissionGroup">
+                <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,6">
+                  <Grid ColumnDefinitions="230,*,Auto">
+                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Permissions}" IsEnabled="{Binding CanRevoke}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PermissionItem">
+                          <Button ToolTip.Tip="Revoke this permission" Command="{Binding $parent[v:RolesTabView].((vm:RolesTabVm)DataContext).RevokeCommand}" CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding Permission}" /><TextBlock Classes="muted" Text="✕" FontSize="10" VerticalAlignment="Center" /></StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Grid.Column="2" Classes="flat danger" Content="Revoke all…" IsVisible="{Binding CanRevoke}" Margin="12,0,0,0" VerticalAlignment="Top"
+                            Command="{Binding $parent[v:RolesTabView].((vm:RolesTabVm)DataContext).RevokeCommand}" CommandParameter="{Binding All}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel Spacing="8" Margin="0,16,0,0" IsVisible="{Binding HasInherited}">
+            <TextBlock Classes="heading" Text="Permissions through other roles" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="These cannot be revoked here. Change the role they come from, or revoke that role above." />
+            <ItemsControl ItemsSource="{Binding Inherited}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:InheritedGroup">
+                  <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,6">
+                    <Grid ColumnDefinitions="230,*,Auto">
+                      <TextBlock Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                      <TextBlock Grid.Column="1" Classes="label" Text="{Binding Permissions}" TextWrapping="Wrap" />
+                      <Button Grid.Column="2" Classes="flat" Margin="12,0,0,0" ToolTip.Tip="Show this role"
+                              Command="{Binding $parent[v:RolesTabView].((vm:RolesTabVm)DataContext).GoToCommand}" CommandParameter="{Binding Role}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <TextBlock Classes="muted" Text="from" />
+                          <TextBlock Text="{Binding Role}" Foreground="{DynamicResource Accent}" />
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</UserControl>

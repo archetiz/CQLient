@@ -21,6 +21,7 @@ Choose **New connection…** and enter `host:port`. For a Docker container with 
 - **Charts:** bar, line, scatter and histogram over the loaded rows, saved as PNG.
 - **Export:** CSV, JSON or CQL `INSERT` statements, for the loaded rows or everything that matches.
 - **Schema:** create, alter and drop. Indexes can be storage-attached (SAI, Cassandra 5) or for vector search. Right-click a table to add an index or a materialized view to it, or a table or view to change its options: comment, compaction, compression, caching and more. Only what you change is sent. Dropping an object or emptying a table asks you to type its name; dropping a column asks for the word "delete".
+- **Roles and permissions:** in the menu of a connection. Create, alter and drop roles, and grant or revoke roles and permissions. Before a role is dropped or something is revoked, you see which other roles that affects. The server must have authentication and authorization turned on, and shows only what your user may see. Passwords are hidden in the CQL shown and are not kept in the history or in session files.
 - **Layout:** drag a panel by its dotted grip (the **Explorer** title, the query or results of a query or table tab) to any side, or click the grip to choose one. Positions, sizes and the window size are kept between sessions; **Reset layout** at the bottom restores the defaults.
 - **Keyboard shortcuts:** **Shortcuts…** at the bottom lists the commands and changes their keys, including those of the Explorer and the results. A command can have several shortcuts, or none.
 
