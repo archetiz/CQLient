@@ -76,19 +76,41 @@ public sealed class CassandraTests(CassandraServer live) : LiveTests(live), ICla
 
 public sealed class ScyllaDbTests(ScyllaDbServer live) : LiveTests(live), IClassFixture<ScyllaDbServer>
 {
-    /// <summary>Searching needs ScyllaDB's separate vector search service, so only the index is tested.</summary>
     [Fact]
-    public async Task Vector_indexes_are_created()
+    public async Task Vectors_are_indexed_and_searched()
     {
         await Live.Run(DdlBuilder.Keyspace("vectors", Live.Session.Server.Datacenters.ToDictionary(d => d, _ => 1), 1, true, TabletMode.Enabled));
-        await Live.Run("CREATE TABLE vectors.docs (id int PRIMARY KEY, e vector<float, 2>)");
+        await Live.Run("CREATE TABLE vectors.docs (id int PRIMARY KEY, kind int, e vector<float, 2>)");
         var table = (await Live.Session.ReadSchemaAsync()).Table("vectors", "docs")!;
         Assert.Equal([IndexType.Vector], Live.Session.Server.IndexTypesFor(table.Column("e")!.Type));
         await Live.Run(DdlBuilder.CreateIndex(table, "docs_e", "e", "", IndexType.Vector, new Dictionary<string, string> { ["similarity_function"] = "EUCLIDEAN" }));
         table = (await Live.Session.ReadSchemaAsync()).Table("vectors", "docs")!;
         var index = Assert.Single(table.Indexes);
         Assert.Equal((IndexType.Vector, "EUCLIDEAN"), (index.Type, index.Options["similarity_function"]));
-        Assert.Null(SelectBuilder.NearestBlocker(table, [new(table.Column("e")!, Filter.Nearest, "[1, 2]")]));
+        for (var i = 0; i < 10; i++) await Live.Run($"INSERT INTO vectors.docs (id, kind, e) VALUES ({i}, 1, [{i}, 0])");
+
+        await live.StartVectorSearchAsync();
+        Filter near = new(table.Column("e")!, Filter.Nearest, "[7.1, 0]"), some = new(table.Column("id")!, "IN", "2, 5, 9"), kind = new(table.Column("kind")!, "=", "1");
+        async Task<ResultPage> Find(params Filter[] filters)
+        {
+            Assert.Null(SelectBuilder.NearestBlocker(table, filters));
+            return await Live.Session.ExecuteAsync(new(SelectText.WithLimit(SelectBuilder.Select(table, filters, SelectBuilder.NearestAllowsFiltering(table, filters)), 3)) { PageSize = 2 });
+        }
+        // The service may still be starting or reading the rows.
+        ResultPage? found = null;
+        for (var attempt = 0; found?.Rows.Count != 3; attempt++)
+        {
+            Assert.True(attempt < 120, "The rows were not indexed in time.");
+            if (attempt > 0) await Task.Delay(500);
+            try { found = await Find(near); }
+            catch (Exception) when (attempt < 119) { }
+        }
+        Assert.Equal([7, 8, 6], found!.Rows.Select(r => r[0]));
+        Assert.Null(found.NextPage);
+        Assert.Equal([9, 5, 2], (await Find(near, some)).Rows.Select(r => r[0]));
+
+        Assert.NotNull(SelectBuilder.NearestBlocker(table, [near, kind]));
+        await Assert.ThrowsAnyAsync<Exception>(() => Live.Run(SelectText.WithLimit(SelectBuilder.Select(table, [near, kind], allowFiltering: true), 3)));
     }
 }
 

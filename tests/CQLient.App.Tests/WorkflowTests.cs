@@ -278,6 +278,21 @@ public class WorkflowTests
         filter.Column = docs.Columns[0];
         Assert.Equal("=", filter.Operator);
 
+        // ScyllaDB filters by key inside the index, which needs ALLOW FILTERING but no warning, and not by other columns.
+        w.Server.Replace(docs with { Indexes = [Sai("e") with { Options = new Dictionary<string, string> { ["class_name"] = "vector_index" } }] });
+        await w.Connection.ReloadSchemaAsync();
+        (filter.Column, filter.Value) = (docs.Columns[1], "[1, 2]");
+        await tab.ApplyFiltersAsync();
+        Assert.Contains("columns that the vector index includes", tab.Error);
+        w.Server.Reply("WHERE id = 3", [w.Server.Rows["docs"][3]]);
+        (tab.Filters[1].Column, tab.Filters[1].Value) = (docs.Columns[0], "3");
+        await tab.ApplyFiltersAsync();
+        Assert.Null(tab.Error);
+        Assert.Equal("SELECT * FROM demo.docs WHERE id = 3 ORDER BY e ANN OF [1, 2] LIMIT 5 ALLOW FILTERING;", tab.Document.Text);
+        Assert.Empty(w.Dialogs.Shown);
+        w.Server.Replace(docs with { Indexes = [Sai("e")] });
+        await w.Connection.ReloadSchemaAsync();
+
         await w.Main.OpenIndexAsync(w.Connection, w.Keyspace, "e_i");
         Assert.Equal([new("Target", "e"), new("Kind", "custom"), new("Class", "sai"), new("similarity_function", "COSINE")], ((IndexTabVm)w.Main.SelectedTab!).Details);
     }

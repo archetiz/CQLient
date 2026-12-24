@@ -190,8 +190,9 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
         }
         catch (FormatException e) { Error = e.Message; return; }
 
-        var allow = SelectBuilder.NeedsFiltering(Table, filters);
-        if (allow && !await Dialogs.ShowAsync(new ConfirmVm("This filter scans the table",
+        var scans = !filters.Any(f => f.IsNearest) && SelectBuilder.NeedsFiltering(Table, filters);
+        var allow = scans || SelectBuilder.NearestAllowsFiltering(Table, filters);
+        if (scans && !await Dialogs.ShowAsync(new ConfirmVm("This filter scans the table",
             "These columns cannot be looked up through the primary key or an index, so the server has to read and discard rows. On a large table this can be slow and affect other users.",
             "Scan with ALLOW FILTERING") { Detail = SelectBuilder.Select(Table, filters, true), IsDanger = true })) return;
         _executed = _generated = SelectText.WithLimit(SelectBuilder.Select(Table, filters, allow), (int?)Limit);

@@ -79,6 +79,36 @@ public class DataTests
         Assert.Equal("SELECT * FROM ks.s ORDER BY e ANN OF [1] LIMIT 5", SelectText.WithLimit(SelectBuilder.Select(table, [near]), 5));
     }
 
+    // What ScyllaDB 2026.4 answered: null when it refuses the search, else whether it wants ALLOW FILTERING.
+    [Theory]
+    [InlineData("e", "", false)]
+    [InlineData("e", "p=1", true)]
+    [InlineData("e", "c>0", true)]
+    [InlineData("e", "cIN1", true)]
+    [InlineData("e", "k=1", null)]
+    [InlineData("e", "p=1,k=1", null)]
+    [InlineData("""{"tc":"e","fc":["k"]}""", "", false)]
+    [InlineData("""{"tc":"e","fc":["k"]}""", "k>0", true)]
+    [InlineData("""{"tc":"e","fc":["k"]}""", "k=1,c=1", true)]
+    [InlineData("""{"tc":"e","fc":["k"]}""", "x=1", null)]
+    [InlineData("""{"tc":"e","pk":["p"]}""", "", null)]
+    [InlineData("""{"tc":"e","pk":["p"]}""", "p=1", false)]
+    [InlineData("""{"tc":"e","pk":["p"]}""", "p=1,c=1", true)]
+    [InlineData("""{"tc":"e","pk":["p"]}""", "p=1,k=1", null)]
+    [InlineData("""{"tc":"e","pk":["p"]}""", "c=1", null)]
+    [InlineData("""{"tc":"other"}""", "", null)]
+    [InlineData("{damaged", "", null)]
+    public void ScyllaDb_vector_searches_are_filtered_by_the_index(string target, string spec, bool? allowFiltering)
+    {
+        var table = new TableInfo("ks", "v", [Col("p", "int", ColumnKind.PartitionKey), Col("c", "int", ColumnKind.Clustering), Col("k", "int", ColumnKind.Regular),
+            Col("x", "int", ColumnKind.Regular), Col("e", "vector<float, 1>", ColumnKind.Regular)])
+            { Indexes = [new("ks", "v", "i", target, "CUSTOM") { Options = new Dictionary<string, string> { ["class_name"] = "vector_index" } }] };
+        Filter[] filters = [new(table.Column("e")!, Filter.Nearest, "[1]"), .. spec.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(f => System.Text.RegularExpressions.Regex.Match(f, "^([a-z])(=|>|IN)(.+)$").Groups).Select(g => new Filter(table.Column(g[1].Value)!, g[2].Value, g[3].Value))];
+        Assert.Equal(allowFiltering is null, SelectBuilder.NearestBlocker(table, filters) is not null);
+        if (allowFiltering is not null) Assert.Equal(allowFiltering, SelectBuilder.NearestAllowsFiltering(table, filters));
+    }
+
     [Fact]
     public void Indexes_are_offered_and_written_by_kind()
     {

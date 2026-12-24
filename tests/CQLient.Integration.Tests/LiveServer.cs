@@ -2,6 +2,8 @@ using CQLient.Core.Schema;
 using CQLient.Core.Session;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
+using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Networks;
 using Testcontainers.Cassandra;
 
 namespace CQLient.Integration.Tests;
@@ -30,7 +32,7 @@ public abstract class LiveServer(bool isScylla, CassandraContainer container) : 
 
     public Task<ResultPage> Run(string cql) => Session.ExecuteAsync(new(cql) { Keyspace = cql.Contains("KEYSPACE") ? null : Keyspace });
 
-    public async ValueTask DisposeAsync()
+    public virtual async ValueTask DisposeAsync()
     {
         if (Session is not null) await Session.DisposeAsync();
         await container.DisposeAsync();
@@ -52,9 +54,34 @@ public sealed class CassandraServer() : LiveServer(false, new CassandraBuilder("
     .WithWaitStrategy(Logged("Startup complete"))
     .Build());
 
-public sealed class ScyllaDbServer() : LiveServer(true, new CassandraBuilder("scylladb/scylla")
+public sealed class ScyllaDbServer : LiveServer
+{
+    private readonly INetwork _network;
+    private readonly IContainer _vectorSearch;
+
+    public ScyllaDbServer() : this(new NetworkBuilder().Build()) { }
+
+    private ScyllaDbServer(INetwork network) : base(true, new CassandraBuilder("scylladb/scylla")
+    .WithNetwork(network).WithNetworkAliases("scylla")
     // By default ScyllaDB takes every core and most of the memory. The epoll backend needs far fewer of the kernel's
     // AIO slots (fs.aio-max-nr), which another ScyllaDB container on the same machine may have nearly used up.
-    .WithCommand("--smp", "1", "--memory", "768M", "--overprovisioned", "1", "--developer-mode", "1", "--reactor-backend", "epoll")
+    .WithCommand("--smp", "1", "--memory", "768M", "--overprovisioned", "1", "--developer-mode", "1", "--reactor-backend", "epoll",
+        "--vector-store-primary-uri", "http://vector-search:6080")
     .WithWaitStrategy(Logged("initialization completed"))
-    .Build());
+    .Build())
+    {
+        _network = network;
+        _vectorSearch = new ContainerBuilder("scylladb/vector-store").WithNetwork(network).WithNetworkAliases("vector-search")
+            .WithEnvironment("VECTOR_STORE_URI", "0.0.0.0:6080").WithEnvironment("VECTOR_STORE_SCYLLADB_URI", "scylla:9042").Build();
+    }
+
+    /// <summary>Starts the separate service that ScyllaDB asks for nearest neighbours. It indexes in the background.</summary>
+    public Task StartVectorSearchAsync() => _vectorSearch.StartAsync();
+
+    public override async ValueTask DisposeAsync()
+    {
+        await _vectorSearch.DisposeAsync();
+        await base.DisposeAsync();
+        await _network.DisposeAsync();
+    }
+}

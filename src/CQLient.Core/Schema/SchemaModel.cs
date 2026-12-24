@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CQLient.Core.Cql;
 
 namespace CQLient.Core.Schema;
@@ -43,6 +44,26 @@ public sealed record TableInfo(string Keyspace, string Name, IReadOnlyList<Colum
     public IEnumerable<ColumnInfo> KeyColumns => Columns.Where(c => c.IsKey);
     public string QualifiedName => CqlName.Quote(Keyspace, Name);
     public ColumnInfo? Column(string name) => Columns.FirstOrDefault(c => c.Name == name);
+}
+
+/// <summary>What a ScyllaDB vector index covers.</summary>
+/// <param name="Included">Other columns stored in the index, by which a search can be filtered.</param>
+/// <param name="Partition">When not empty, the index can only be searched within one value of these columns.</param>
+public sealed record VectorTarget(string Column, IReadOnlyList<string> Included, IReadOnlyList<string> Partition)
+{
+    /// <summary>Reads a plain column name, or the JSON that the server stores when there is more to say.</summary>
+    public static VectorTarget Parse(string target)
+    {
+        if (target.StartsWith('{'))
+            try
+            {
+                using var json = JsonDocument.Parse(target);
+                string[] Names(string key) => json.RootElement.TryGetProperty(key, out var list) ? list.EnumerateArray().Select(n => n.GetString() ?? "").ToArray() : [];
+                return new(json.RootElement.TryGetProperty("tc", out var column) ? column.GetString() ?? "" : "", Names("fc"), Names("pk"));
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { }
+        return new(target.Replace("\"", ""), [], []);
+    }
 }
 
 /// <summary>Standard is the server's own secondary index; Sai is Cassandra's storage-attached index; Vector is ScyllaDB's vector search.</summary>

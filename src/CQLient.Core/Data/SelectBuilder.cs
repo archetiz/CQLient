@@ -44,12 +44,34 @@ public static class SelectBuilder
     {
         if (filters.Where(f => f.IsNearest).ToArray() is not [var nearest, .. var more]) return null;
         if (more.Length > 0) return "Only one ANN OF filter can be used at a time.";
-        if (table.Indexes.FirstOrDefault(i => i.Type != IndexType.Standard && Targets(i, nearest.Column.Name)) is not { } index)
-            return $"ANN OF needs a vector index on {nearest.Column.Name}. Create one with “New index…” first.";
         // Cassandra does not accept ALLOW FILTERING here.
-        return index.Type == IndexType.Sai && NeedsFiltering(table, filters)
-            ? "ANN OF can be combined only with filters on the primary key or on columns that have an SAI index." : null;
+        if (table.Indexes.Any(i => i.Type == IndexType.Sai && Targets(i, nearest.Column.Name)))
+            return NeedsFiltering(table, filters) ? "ANN OF can be combined only with filters on the primary key or on columns that have an SAI index." : null;
+
+        var indexes = VectorIndexes(table, nearest);
+        if (indexes.Length == 0) return $"ANN OF needs a vector index on {nearest.Column.Name}. Create one with “New index…” first.";
+        if (indexes.Any(i => CanSearch(i, filters))) return null;
+        return indexes.All(i => !HasPartition(i, filters))
+            ? $"The vector index on {nearest.Column.Name} searches within one partition, so add a filter with = for {string.Join(" and ", indexes[0].Partition)}."
+            : "ANN OF can be combined only with filters on primary key columns or on columns that the vector index includes.";
     }
+
+    /// <summary>
+    /// Whether a search accepted by <see cref="NearestBlocker"/> has to say ALLOW FILTERING. ScyllaDB wants it for every filter but
+    /// those that select the index's partition. The index does the filtering, so unlike elsewhere this does not scan the table.
+    /// </summary>
+    public static bool NearestAllowsFiltering(TableInfo table, IReadOnlyList<Filter> filters) =>
+        filters.FirstOrDefault(f => f.IsNearest) is { } nearest && VectorIndexes(table, nearest).Where(i => CanSearch(i, filters)).ToArray() is { Length: > 0 } usable
+        && usable.All(i => filters.Any(f => !f.IsNearest && !i.Partition.Contains(f.Column.Name)));
+
+    private static VectorTarget[] VectorIndexes(TableInfo table, Filter nearest) =>
+        table.Indexes.Where(i => i.Type == IndexType.Vector).Select(i => VectorTarget.Parse(i.Target)).Where(t => t.Column == nearest.Column.Name).ToArray();
+
+    private static bool HasPartition(VectorTarget index, IReadOnlyList<Filter> filters) =>
+        index.Partition.All(p => filters.Any(f => f.Column.Name == p && f.Operator == "="));
+
+    private static bool CanSearch(VectorTarget index, IReadOnlyList<Filter> filters) =>
+        HasPartition(index, filters) && filters.All(f => f.IsNearest || f.Column.IsKey || index.Included.Contains(f.Column.Name));
 
     private static bool Targets(IndexInfo index, string target) => index.Target.Replace("\"", "") == target;
 
