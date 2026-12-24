@@ -47,6 +47,60 @@ public class DataTests
     public void Insert_omits_nulls() => Assert.Equal("INSERT INTO ks.\"Events\" (pk, c1, c2) VALUES (1, 2, 3) IF NOT EXISTS;",
         MutationBuilder.Insert(Table, new Dictionary<string, string?>(Key) { ["v"] = null }, ifNotExists: true));
 
+    [Theory]
+    [InlineData("a>1", false)]
+    [InlineData("a>1,b<1", false)]
+    [InlineData("a=1,x=1", true)]
+    [InlineData("aIN1", true)]
+    [InlineData("t=q", false)]
+    [InlineData("t>q", true)]
+    [InlineData("pk=1,a=1", true)] // pk is only half of the partition key
+    [InlineData("pk=1,p2=1,a>1,b=1", false)]
+    [InlineData("pk=1,p2=1,a>1,x=1", true)]
+    [InlineData("pk=1,p2=1,c1>1,a>1", false)]
+    [InlineData("pk=1,p2=1,c2=1,a>1", true)]
+    [InlineData("e=[1]", true)]
+    public void Storage_attached_indexes_work_together(string spec, bool filtering)
+    {
+        IndexInfo Sai(string column) => new("ks", "s", column + "_i", column, "CUSTOM") { Options = new Dictionary<string, string> { ["class_name"] = "sai" } };
+        var table = new TableInfo("ks", "s", [Col("pk", "int", ColumnKind.PartitionKey), Col("p2", "int", ColumnKind.PartitionKey), Col("c1", "int", ColumnKind.Clustering), Col("c2", "int", ColumnKind.Clustering),
+            Col("a", "int", ColumnKind.Regular), Col("b", "int", ColumnKind.Regular), Col("t", "text", ColumnKind.Regular), Col("x", "int", ColumnKind.Regular), Col("e", "vector<float, 1>", ColumnKind.Regular)])
+            { Indexes = [Sai("a"), Sai("b"), Sai("t"), Sai("e")] };
+        var filters = spec.Split(',').Select(f => System.Text.RegularExpressions.Regex.Match(f, @"^([a-z]+\d?)(=|>|<|IN)(.+)$").Groups)
+            .Select(g => new Filter(table.Column(g[1].Value)!, g[2].Value, g[3].Value)).ToArray();
+        Assert.Equal(filtering, SelectBuilder.NeedsFiltering(table, filters));
+
+        // Nearest neighbours can be sought among whatever the indexes find, and nothing else.
+        Filter near = new(table.Column("e")!, Filter.Nearest, "[1]");
+        Assert.Equal(filtering, SelectBuilder.NearestBlocker(table, [.. filters, near]) is not null);
+        Assert.Contains("Only one", SelectBuilder.NearestBlocker(table, [near, near]));
+        Assert.Contains("needs a vector index", SelectBuilder.NearestBlocker(table with { Indexes = [Sai("a")] }, [near]));
+        Assert.Equal("SELECT * FROM ks.s WHERE a = 1 ORDER BY e ANN OF [1]", SelectBuilder.Select(table, [near, new(table.Column("a")!, "=", "1")]));
+        Assert.Equal("SELECT * FROM ks.s ORDER BY e ANN OF [1] LIMIT 5", SelectText.WithLimit(SelectBuilder.Select(table, [near]), 5));
+    }
+
+    [Fact]
+    public void Indexes_are_offered_and_written_by_kind()
+    {
+        ServerInfo cassandra = new("Cassandra", "5.0.9", "", []), scylla = new("ScyllaDB", "2026.4.2-0.2026", "", []);
+        IndexType[] On(ServerInfo server, string type) => [.. server.IndexTypesFor(CqlType.Parse(type))];
+        Assert.Equal([IndexType.Standard, IndexType.Sai], On(cassandra, "int"));
+        Assert.Equal([IndexType.Standard], On(cassandra, "blob"));
+        Assert.Equal([IndexType.Standard], On(cassandra, "list<blob>"));
+        Assert.Equal([IndexType.Sai], On(cassandra, "vector<float, 3>"));
+        Assert.Equal([IndexType.Standard], On(cassandra with { Version = "4.1.0" }, "int"));
+        Assert.Equal([IndexType.Standard], On(scylla, "int"));
+        Assert.Equal([IndexType.Vector], On(scylla, "vector<float, 3>"));
+        Assert.Empty(On(scylla with { Version = "6.2.0" }, "vector<float, 3>"));
+        Assert.Empty(On(scylla, "duration"));
+
+        var table = new TableInfo("ks", "t", []);
+        Assert.Equal("CREATE INDEX ON ks.t (a);", DdlBuilder.CreateIndex(table, "", "a", ""));
+        Assert.Equal("CREATE INDEX i ON ks.t (KEYS(m))\n    USING 'sai';", DdlBuilder.CreateIndex(table, "i", "m", "KEYS", IndexType.Sai, new Dictionary<string, string>()));
+        Assert.Equal("CREATE CUSTOM INDEX ON ks.t (e)\n    USING 'vector_index'\n    WITH OPTIONS = {'similarity_function': 'COSINE'};",
+            DdlBuilder.CreateIndex(table, "", "e", "", IndexType.Vector, new Dictionary<string, string> { ["similarity_function"] = "COSINE" }));
+    }
+
     [Fact]
     public void Ttl_is_written_where_the_server_expects_it()
     {

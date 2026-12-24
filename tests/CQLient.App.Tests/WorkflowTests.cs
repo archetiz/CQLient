@@ -2,6 +2,7 @@ using Avalonia.Headless.XUnit;
 using CQLient.App.ViewModels;
 using CQLient.Core.Charts;
 using CQLient.Core.Cql;
+using CQLient.Core.Data;
 using CQLient.Core.Export;
 using CQLient.Core.Schema;
 
@@ -222,6 +223,63 @@ public class WorkflowTests
         Assert.Equal("UPDATE demo.rooms SET owner = 'Ann', note = 'c' WHERE house = 1 AND room = 1 IF EXISTS;", w.Server.Executed.Last());
         Assert.Contains("did not meet", Problem());
         Assert.DoesNotContain("static", Problem());
+    }
+
+    [AvaloniaFact]
+    public async Task Vectors_can_be_indexed_and_searched()
+    {
+        await using var w = await Workspace.ConnectedAsync();
+        TableInfo docs = new(w.Keyspace, "docs", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("e", CqlType.Parse("vector<float, 2>"), ColumnKind.Regular),
+            new("lang", CqlType.Of("text"), ColumnKind.Regular)]);
+        w.Server.Server = new("Cassandra", "5.0.9", "test", ["dc1"]);
+        w.Server.Add(docs);
+        w.Server.Rows["docs"] = Enumerable.Range(0, 30).Select(i => new object?[] { i, new CqlSequence([1f, 2f]), "en" }).ToArray();
+        await w.Connection.ReloadSchemaAsync();
+
+        var index = new IndexDialogVm(w.Connection, docs);
+        Assert.Equal(["e", "lang"], index.Columns.Select(c => c.Name)); // the key needs no index
+        Assert.Equal((false, true, false, false), (index.HasTypes, index.HasSimilarity, index.HasTextOptions, index.IsVectorSearch));
+        index.Similarity = "EUCLIDEAN";
+        Assert.Equal("CREATE INDEX ON demo.docs (e)\n    USING 'sai'\n    WITH OPTIONS = {'similarity_function': 'EUCLIDEAN'};", index.Preview);
+        index.Column = docs.Columns[2];
+        Assert.Equal((true, false, IndexType.Sai), (index.HasTypes, index.HasSimilarity, index.Type));
+        (index.IsCaseSensitive, index.FoldToAscii) = (false, true);
+        Assert.EndsWith("(lang)\n    USING 'sai'\n    WITH OPTIONS = {'case_sensitive': 'false', 'ascii': 'true'};", index.Preview);
+        index.Type = IndexType.Standard;
+        Assert.Equal("CREATE INDEX ON demo.docs (lang);", index.Preview);
+
+        await w.Main.OpenTableAsync(w.Connection, docs);
+        var tab = (TableTabVm)w.Main.SelectedTab!;
+        tab.AddFilterCommand.Execute(null);
+        var filter = tab.Filters[0];
+        Assert.DoesNotContain(Filter.Nearest, filter.Operators);
+        filter.Column = docs.Columns[1];
+        Assert.Equal(Filter.Nearest, filter.Operator);
+        filter.Value = "[1, 2]";
+        await tab.ApplyFiltersAsync();
+        Assert.Contains("needs a vector index", tab.Error);
+
+        IndexInfo Sai(string column) => new(w.Keyspace, "docs", column + "_i", column, "CUSTOM")
+            { Options = new Dictionary<string, string> { ["class_name"] = "sai", ["target"] = column, ["similarity_function"] = "COSINE" } };
+        w.Server.Replace(docs with { Indexes = [Sai("e")] });
+        await w.Connection.ReloadSchemaAsync();
+        await tab.ApplyFiltersAsync();
+        Assert.Equal((null, 10m, 10, false), (tab.Error, tab.Limit, tab.Rows.Count, tab.HasNext));
+        Assert.Equal("SELECT * FROM demo.docs ORDER BY e ANN OF [1, 2] LIMIT 10;", tab.Document.Text);
+        tab.Limit = 1001;
+        await tab.ApplyFiltersAsync();
+        Assert.Contains("at most", tab.Error);
+        tab.Limit = 5;
+        tab.AddFilterCommand.Execute(null);
+        (tab.Filters[1].Column, tab.Filters[1].Value) = (docs.Columns[2], "en");
+        await tab.ApplyFiltersAsync();
+        Assert.Contains("SAI index", tab.Error);
+        Assert.Empty(w.Dialogs.Shown); // scanning is not offered, as it would not work
+        filter.Column = docs.Columns[0];
+        Assert.Equal("=", filter.Operator);
+
+        await w.Main.OpenIndexAsync(w.Connection, w.Keyspace, "e_i");
+        Assert.Equal([new("Target", "e"), new("Kind", "custom"), new("Class", "sai"), new("similarity_function", "COSINE")], ((IndexTabVm)w.Main.SelectedTab!).Details);
     }
 
     [AvaloniaFact]

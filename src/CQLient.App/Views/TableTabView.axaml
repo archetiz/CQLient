@@ -39,7 +39,7 @@
                   <DataTemplate x:DataType="vm:FilterVm">
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2">
                       <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" DisplayMemberBinding="{Binding Name}" MinWidth="150" />
-                      <ComboBox ItemsSource="{x:Static vm:FilterVm.Operators}" SelectedItem="{Binding Operator}" MinWidth="80" />
+                      <ComboBox ItemsSource="{Binding Operators}" SelectedItem="{Binding Operator}" MinWidth="80" />
                       <TextBox Text="{Binding Value}" Width="260" PlaceholderText="Value" KeyDown="FilterKeyDown" />
                       <Button Classes="flat" Content="✕" ToolTip.Tip="Remove filter" Command="{Binding $parent[ItemsControl].((vm:TableTabVm)DataContext).RemoveFilterCommand}" CommandParameter="{Binding}" />
                     </StackPanel>

@@ -1,4 +1,5 @@
 using CQLient.Core.Cql;
+using CQLient.Core.Schema;
 
 namespace CQLient.Core.Session;
 
@@ -33,6 +34,16 @@ public sealed record ServerInfo(string Product, string Version, string ClusterNa
 {
     public bool IsScylla => Product == "ScyllaDB";
     private int Major => int.TryParse(Version.Split('.')[0], out var n) ? n : 0;
+
+    /// <summary>The kinds of index this server can create on a column of this type, the usual one first.</summary>
+    public IReadOnlyList<IndexType> IndexTypesFor(CqlType type)
+    {
+        if (type.Name == "vector" && !type.IsUdt) return IsScylla ? (Major >= 2025 ? [IndexType.Vector] : []) : Major >= 5 ? [IndexType.Sai] : [];
+        if (type.Name is "counter" or "duration") return [];
+        return !IsScylla && Major >= 5 && SaiCanHold(type) ? [IndexType.Standard, IndexType.Sai] : [IndexType.Standard];
+    }
+
+    private static bool SaiCanHold(CqlType type) => !type.IsUdt && type.Name is not ("blob" or "tuple" or "counter" or "duration") && type.Args.All(SaiCanHold);
 
     public IReadOnlyList<string> CompactionStrategies => IsScylla
         ? ["IncrementalCompactionStrategy", "SizeTieredCompactionStrategy", "LeveledCompactionStrategy", "TimeWindowCompactionStrategy"]

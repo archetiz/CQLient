@@ -350,26 +350,64 @@ public sealed partial class TableOptionsVm : CqlDialogVm
 
 public sealed partial class IndexDialogVm : CqlDialogVm
 {
+    private const string Whole = "(whole column)";
     private readonly TableInfo _table;
+
     public IndexDialogVm(ConnectionVm connection, TableInfo table) : base(connection, $"New index on {table.Name}", "Create")
     {
         _table = table;
-        Columns = table.Columns.Where(c => c.Type.Name != "counter").ToArray();
+        // The key itself already finds a partition key that is a single column.
+        var usable = table.Columns.Where(c => TypesOf(c).Count > 0 && !(c.Kind == ColumnKind.PartitionKey && table.PartitionKey.Count() == 1)).ToArray();
+        Columns = usable.Length > 0 ? usable : table.Columns;
         _column = Columns.FirstOrDefault(c => !c.IsKey) ?? Columns[0];
         _targets = TargetsOf(_column);
         _target = _targets[0];
+        _types = TypesOf(_column);
+        _type = _types.FirstOrDefault();
         Refresh();
     }
-    private const string Whole = "(whole column)";
+
     public IReadOnlyList<ColumnInfo> Columns { get; }
     [ObservableProperty] private string _name = "";
-    [ObservableProperty] private ColumnInfo _column;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTextOptions))] private ColumnInfo _column;
     [ObservableProperty] private IReadOnlyList<string> _targets;
     [ObservableProperty] private string? _target;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTypes))] private IReadOnlyList<IndexType> _types;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTextOptions), nameof(HasSimilarity), nameof(IsVectorSearch))] private IndexType? _type;
+    public bool HasTypes => Types.Count > 1;
 
+    public bool HasTextOptions => Type == IndexType.Sai && Column.Type.IsText;
+    [ObservableProperty] private bool _isCaseSensitive = true;
+    [ObservableProperty] private bool _normalize;
+    [ObservableProperty] private bool _foldToAscii;
+
+    public bool HasSimilarity => Column.Type.Name == "vector" && Type is IndexType.Sai or IndexType.Vector;
+    public static IReadOnlyList<string> Similarities { get; } = ["COSINE", "DOT_PRODUCT", "EUCLIDEAN"];
+    [ObservableProperty] private string? _similarity = Similarities[0];
+    /// <summary>ScyllaDB needs more than the index to search vectors.</summary>
+    public bool IsVectorSearch => Type == IndexType.Vector;
+
+    private IReadOnlyList<IndexType> TypesOf(ColumnInfo c) => Connection.Session!.Server.IndexTypesFor(c.Type);
     private static string[] TargetsOf(ColumnInfo c) => !c.Type.IsCollection ? [Whole] : c.Type.IsFrozen ? ["FULL"]
         : c.Type.Name == "map" ? ["VALUES", "KEYS", "ENTRIES"] : ["VALUES"];
-    partial void OnColumnChanged(ColumnInfo value) { Targets = TargetsOf(value); Target = Targets[0]; }
+    partial void OnColumnChanged(ColumnInfo value)
+    {
+        Targets = TargetsOf(value);
+        Target = Targets[0];
+        var chosen = Type;
+        Types = TypesOf(value);
+        Type = chosen is { } type && Types.Contains(type) ? type : Types.FirstOrDefault();
+        OnPropertyChanged(nameof(HasSimilarity));
+    }
 
-    protected override string BuildPreview() => DdlBuilder.CreateIndex(_table, Name.Trim(), Column.Name, Target is null or Whole ? "" : Target);
+    protected override string BuildPreview()
+    {
+        // Only what differs from the server's default, except the similarity function, which decides what "near" means.
+        var options = new Dictionary<string, string>();
+        if (HasTextOptions && !IsCaseSensitive) options["case_sensitive"] = "false";
+        if (HasTextOptions && Normalize) options["normalize"] = "true";
+        if (HasTextOptions && FoldToAscii) options["ascii"] = "true";
+        if (HasSimilarity) options["similarity_function"] = Similarity ?? Similarities[0];
+        return DdlBuilder.CreateIndex(_table, Name.Trim(), Column.Name, Target is null or Whole ? "" : Target, Type ?? IndexType.Standard, options);
+    }
 }

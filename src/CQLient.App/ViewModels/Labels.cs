@@ -20,6 +20,10 @@ public static class Labels
         ColumnRole.PartitionKey => "Partition key", ColumnRole.ClusteringAsc => "Clustering, asc", ColumnRole.ClusteringDesc => "Clustering, desc", _ => r.ToString()
     });
     public static readonly FuncValueConverter<TabletMode, string> Tablets = new(t => t == TabletMode.ServerDefault ? "Server default" : t.ToString());
+    public static readonly FuncValueConverter<IndexType?, string> Index = new(t => t switch
+    {
+        IndexType.Sai => "Storage-attached (SAI)", IndexType.Vector => "Vector search", _ => "Standard secondary index"
+    });
     public static readonly FuncValueConverter<TimeSpan, string> Milliseconds = new(t => $"{t.TotalMilliseconds:N3} ms");
     public static readonly FuncValueConverter<DateTimeOffset, string> LocalTime = new(t => t.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
 }

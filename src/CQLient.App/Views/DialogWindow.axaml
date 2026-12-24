@@ -275,6 +275,25 @@
         <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name}" />
         <TextBlock Classes="label" Text="What to index" />
         <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}" HorizontalAlignment="Stretch" />
+        <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding HasTypes}">
+          <TextBlock Classes="label" Text="Kind of index" />
+          <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" HorizontalAlignment="Stretch"
+                    ToolTip.Tip="Storage-attached indexes also answer ranges of numbers and dates, and several of them can be used in one query.">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="sch:IndexType"><TextBlock Text="{Binding Converter={x:Static vm:Labels.Index}}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <StackPanel Spacing="2" IsVisible="{Binding HasTextOptions}">
+          <CheckBox Content="Case-sensitive" IsChecked="{Binding IsCaseSensitive}" />
+          <CheckBox Content="Normalize Unicode, so that differently composed é match" IsChecked="{Binding Normalize}" />
+          <CheckBox Content="Ignore accents (é matches e)" IsChecked="{Binding FoldToAscii}" />
+        </StackPanel>
+        <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding HasSimilarity}">
+          <TextBlock Classes="label" Text="Similarity function" />
+          <ComboBox ItemsSource="{x:Static vm:IndexDialogVm.Similarities}" SelectedItem="{Binding Similarity}" HorizontalAlignment="Stretch" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="This cannot be changed later. DOT_PRODUCT expects vectors of length 1." />
+        </StackPanel>
+        <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding IsVectorSearch}"
+                   Text="ScyllaDB needs a keyspace with tablets for this index, and its vector search service to run searches." />
         <TextBlock Classes="label" Text="Index name (empty to generate one)" />
         <TextBox Text="{Binding Name}" />
       </StackPanel>

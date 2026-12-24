@@ -11,7 +11,7 @@ public static class CqlCompletion
 {
     public static readonly string[] Keywords =
     [
-        "ADD", "ALLOW FILTERING", "ALTER", "AND", "APPLY BATCH", "ASC", "BEGIN BATCH", "BY", "CLUSTERING ORDER BY", "CONTAINS", "CREATE",
+        "ADD", "ALLOW FILTERING", "ALTER", "AND", "ANN OF", "APPLY BATCH", "ASC", "BEGIN BATCH", "BY", "CLUSTERING ORDER BY", "CONTAINS", "CREATE", "CUSTOM",
         "DELETE", "DESC", "DESCRIBE", "DISTINCT", "DROP", "EXISTS", "FROM", "GROUP BY", "IF", "IN", "INDEX", "INSERT INTO",
         "JSON", "KEYSPACE", "LIKE", "LIMIT", "MATERIALIZED VIEW", "NOT", "NULL", "ON", "ORDER BY", "PER PARTITION LIMIT", "PRIMARY KEY",
         "RENAME", "SELECT", "SET", "STATIC", "TABLE", "TIMESTAMP", "TO", "TOKEN", "TRUNCATE", "TTL", "TYPE", "UPDATE", "USE", "USING", "VALUES", "WHERE", "WITH"

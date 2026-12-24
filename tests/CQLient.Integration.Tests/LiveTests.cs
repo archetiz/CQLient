@@ -8,13 +8,95 @@ using CQLient.Core.Session;
 namespace CQLient.Integration.Tests;
 
 // Separate classes, so xUnit runs the two servers in parallel.
-public sealed class CassandraTests(CassandraServer live) : LiveTests(live), IClassFixture<CassandraServer>;
-public sealed class ScyllaDbTests(ScyllaDbServer live) : LiveTests(live), IClassFixture<ScyllaDbServer>;
+public sealed class CassandraTests(CassandraServer live) : LiveTests(live), IClassFixture<CassandraServer>
+{
+    [Fact]
+    public async Task Storage_attached_indexes_are_created_and_their_filtering_predicted()
+    {
+        await Live.Run("""
+            CREATE TABLE attached (p1 int, p2 int, c1 int, c2 int, a int, b int, t text, x int, bo boolean, u uuid, ts timestamp, d date, ti time, ip inet,
+            tags set<int>, m map<text, int>, fz frozen<set<int>>, PRIMARY KEY ((p1, p2), c1, c2))
+            """);
+        var table = await Table("attached");
+        foreach (var name in "a b bo u ts d ti ip".Split(' ')) await Live.Run(DdlBuilder.CreateIndex(table, "at_" + name, name, "", IndexType.Sai));
+        foreach (var (name, target) in new[] { ("tags", "VALUES"), ("m", "KEYS"), ("m", "ENTRIES"), ("fz", "FULL") })
+            await Live.Run(DdlBuilder.CreateIndex(table, $"at_{name}_{target.ToLowerInvariant()}", name, target, IndexType.Sai));
+        await Live.Run(DdlBuilder.CreateIndex(table, "at_t", "t", "", IndexType.Sai, new Dictionary<string, string> { ["case_sensitive"] = "false", ["normalize"] = "true", ["ascii"] = "true" }));
+        table = await Table("attached");
+        Assert.All(table.Indexes, i => Assert.Equal(IndexType.Sai, i.Type));
+        Assert.Equal("false", table.Indexes.Single(i => i.Name == "at_t").Options["case_sensitive"]);
+
+        const string id = "6ab09bec-e68e-48d9-a5f8-97e6fb4c9b47";
+        (string, string, string)[] whole = [("p1", "=", "1"), ("p2", "=", "1")];
+        foreach (var spec in new (string Column, string Operator, string Value)[][]
+        {
+            [("a", "=", "1")], [("a", ">", "1")], [("a", ">", "1"), ("b", "<", "1")], [("a", "=", "1"), ("x", "=", "1")], [("a", "IN", "1, 2")], [("t", "=", "q")], [("t", ">", "q")],
+            [("bo", "=", "true")], [("bo", ">", "true")], [("u", "=", id)], [("u", ">", id)], [("ts", ">", "2025-01-01")], [("d", ">", "2025-01-01")], [("ti", "<", "01:00:00")], [("ip", ">=", "1.1.1.1")],
+            [("tags", "CONTAINS", "1")], [("m", "CONTAINS KEY", "k")], [("m", "CONTAINS", "1")], [("fz", "=", "{1}")], [("p1", "=", "1"), ("a", "=", "1")],
+            [.. whole, ("a", ">", "1"), ("b", "=", "1")], [.. whole, ("x", "=", "1")], [.. whole, ("a", "=", "1"), ("x", "=", "1")], [.. whole, ("c1", ">", "1"), ("a", ">", "1")]
+        })
+        {
+            var filters = spec.Select(f => new Filter(table.Column(f.Column)!, f.Operator, f.Value)).ToArray();
+            var predicted = SelectBuilder.NeedsFiltering(table, filters);
+            var actual = false;
+            try { await Live.Run(SelectBuilder.Select(table, filters)); }
+            catch (Exception e) when (e.Message.Contains("FILTERING")) { actual = true; }
+            Assert.True(predicted == actual, $"{string.Join(", ", spec)}: predicted {predicted}, server {actual}");
+        }
+    }
+
+    [Fact]
+    public async Task Nearest_rows_are_found()
+    {
+        await Live.Run("CREATE TABLE near (id int PRIMARY KEY, kind int, plain int, e vector<float, 2>)");
+        var table = await Table("near");
+        var similarity = new Dictionary<string, string> { ["similarity_function"] = "EUCLIDEAN" };
+        await Live.Run(DdlBuilder.CreateIndex(table, "near_e", "e", "", IndexType.Sai, similarity));
+        await Live.Run(DdlBuilder.CreateIndex(table, "near_kind", "kind", "", IndexType.Sai));
+        // One at a time: Cassandra 5.0 fails some of many simultaneous writes to a vector index.
+        for (var i = 0; i < 30; i++) await Live.Run($"INSERT INTO near (id, kind, plain, e) VALUES ({i}, {i % 2}, 1, [{i}, 0])");
+        table = await Table("near");
+        Filter near = new(table.Column("e")!, Filter.Nearest, "[7.1, 0]"), odd = new(table.Column("kind")!, "=", "1"), plain = new(table.Column("plain")!, "=", "1");
+        async Task<ResultPage> Find(int limit, int pageSize, params Filter[] filters) =>
+            await Live.Session.ExecuteAsync(new(SelectText.WithLimit(SelectBuilder.Select(table, filters), limit)) { PageSize = pageSize });
+
+        Assert.Equal([7, 8, 6], (await Find(3, 100, near)).Rows.Select(r => r[0]));
+        Assert.Equal([7, 9, 5], (await Find(3, 100, near, odd)).Rows.Select(r => r[0]));
+        // There are no pages: the server returns the whole limit at once.
+        var all = await Find(20, 5, near);
+        Assert.Equal((20, null), (all.Rows.Count, all.NextPage));
+        Assert.Equal(20, (await Live.Session.ExecuteAsync(new(SelectText.ForCounting(SelectText.WithLimit(SelectBuilder.Select(table, [near]), 20), table)))).Rows.Count);
+
+        Assert.Null(SelectBuilder.NearestBlocker(table, [near, odd]));
+        Assert.NotNull(SelectBuilder.NearestBlocker(table, [near, plain]));
+        await Assert.ThrowsAnyAsync<Exception>(() => Live.Run(SelectText.WithLimit(SelectBuilder.Select(table, [near, plain], allowFiltering: true), 3)));
+        await Assert.ThrowsAnyAsync<Exception>(() => Find(SelectBuilder.MaxNearest + 1, 5000, near));
+    }
+}
+
+public sealed class ScyllaDbTests(ScyllaDbServer live) : LiveTests(live), IClassFixture<ScyllaDbServer>
+{
+    /// <summary>Searching needs ScyllaDB's separate vector search service, so only the index is tested.</summary>
+    [Fact]
+    public async Task Vector_indexes_are_created()
+    {
+        await Live.Run(DdlBuilder.Keyspace("vectors", Live.Session.Server.Datacenters.ToDictionary(d => d, _ => 1), 1, true, TabletMode.Enabled));
+        await Live.Run("CREATE TABLE vectors.docs (id int PRIMARY KEY, e vector<float, 2>)");
+        var table = (await Live.Session.ReadSchemaAsync()).Table("vectors", "docs")!;
+        Assert.Equal([IndexType.Vector], Live.Session.Server.IndexTypesFor(table.Column("e")!.Type));
+        await Live.Run(DdlBuilder.CreateIndex(table, "docs_e", "e", "", IndexType.Vector, new Dictionary<string, string> { ["similarity_function"] = "EUCLIDEAN" }));
+        table = (await Live.Session.ReadSchemaAsync()).Table("vectors", "docs")!;
+        var index = Assert.Single(table.Indexes);
+        Assert.Equal((IndexType.Vector, "EUCLIDEAN"), (index.Type, index.Options["similarity_function"]));
+        Assert.Null(SelectBuilder.NearestBlocker(table, [new(table.Column("e")!, Filter.Nearest, "[1, 2]")]));
+    }
+}
 
 /// <summary>Every test here runs against each server above.</summary>
 public abstract class LiveTests(LiveServer live)
 {
-    private async Task<TableInfo> Table(string name) => (await live.Session.ReadSchemaAsync()).Table(live.Keyspace, name)!;
+    protected LiveServer Live => live;
+    protected async Task<TableInfo> Table(string name) => (await live.Session.ReadSchemaAsync()).Table(live.Keyspace, name)!;
 
     [Fact]
     public async Task Every_type_survives_read_edit_and_write()

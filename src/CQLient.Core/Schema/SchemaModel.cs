@@ -45,7 +45,17 @@ public sealed record TableInfo(string Keyspace, string Name, IReadOnlyList<Colum
     public ColumnInfo? Column(string name) => Columns.FirstOrDefault(c => c.Name == name);
 }
 
-public sealed record IndexInfo(string Keyspace, string Table, string Name, string Target, string Kind);
+/// <summary>Standard is the server's own secondary index; Sai is Cassandra's storage-attached index; Vector is ScyllaDB's vector search.</summary>
+public enum IndexType { Standard, Sai, Vector }
+
+public sealed record IndexInfo(string Keyspace, string Table, string Name, string Target, string Kind)
+{
+    /// <summary>As the server stores them, including the class of a custom index.</summary>
+    public IReadOnlyDictionary<string, string> Options { get; init; } = new Dictionary<string, string>();
+    public string ClassName => Options.GetValueOrDefault("class_name", "");
+    public IndexType Type => ClassName.Equals("sai", StringComparison.OrdinalIgnoreCase) || ClassName.EndsWith("StorageAttachedIndex", StringComparison.OrdinalIgnoreCase) ? IndexType.Sai
+        : ClassName.Equals("vector_index", StringComparison.OrdinalIgnoreCase) ? IndexType.Vector : IndexType.Standard;
+}
 
 public sealed record TypeInfo(string Keyspace, string Name, IReadOnlyList<(string Name, CqlType Type)> Fields);
 

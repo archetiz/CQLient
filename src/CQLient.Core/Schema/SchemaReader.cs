@@ -29,7 +29,7 @@ internal static class SchemaReader
         ColumnInfo[] Columns(string ks, string table) =>
             columnsOf[(ks, table)].OrderBy(c => c.Kind).ThenBy(c => c.Position).ThenBy(c => c.Name, StringComparer.Ordinal).ToArray();
 
-        var indexesOf = indexes.Result.Select(r => new IndexInfo(S(r[0]), S(r[1]), S(r[2]), Map(r[4]).GetValueOrDefault("target", ""), S(r[3])))
+        var indexesOf = indexes.Result.Select(r => new IndexInfo(S(r[0]), S(r[1]), S(r[2]), Map(r[4]).GetValueOrDefault("target", ""), S(r[3])) { Options = Map(r[4]) })
             .OrderBy(i => i.Name).ToLookup(i => (i.Keyspace, i.Table));
 
         var tablesOf = tables.Result.Select(r => new TableInfo(S(r[0]), S(r[1]), Columns(S(r[0]), S(r[1])))

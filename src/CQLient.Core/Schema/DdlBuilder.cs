@@ -126,10 +126,13 @@ public static class DdlBuilder
     }
 
     /// <param name="target">Empty for a plain index, or KEYS, VALUES, ENTRIES or FULL for collections.</param>
-    public static string CreateIndex(TableInfo table, string name, string column, string target)
+    public static string CreateIndex(TableInfo table, string name, string column, string target,
+        IndexType type = IndexType.Standard, IReadOnlyDictionary<string, string>? options = null)
     {
         var on = target.Length > 0 ? $"{target}({CqlName.Quote(column)})" : CqlName.Quote(column);
-        return $"CREATE INDEX {(name.Length > 0 ? CqlName.Quote(name) + " " : "")}ON {table.QualifiedName} ({on});";
+        var kind = type switch { IndexType.Sai => "\n    USING 'sai'", IndexType.Vector => "\n    USING 'vector_index'", _ => "" };
+        var with = options is not { Count: > 0 } ? "" : $"\n    WITH OPTIONS = {{{string.Join(", ", options.Select(o => $"{CqlName.QuoteText(o.Key)}: {CqlName.QuoteText(o.Value)}"))}}}";
+        return $"CREATE {(type == IndexType.Vector ? "CUSTOM " : "")}INDEX {(name.Length > 0 ? CqlName.Quote(name) + " " : "")}ON {table.QualifiedName} ({on}){kind}{with};";
     }
 
     public static string CreateType(TypeInfo type)

@@ -15,7 +15,7 @@ public sealed class FakeServer(SchemaSnapshot schema) : ICqlSession
     public static readonly ResultPage Done = new([], []);
     private readonly List<(string Part, bool SelectOnly, Func<QueryRequest, ResultPage> Answer)> _replies = [];
 
-    public ServerInfo Server { get; } = new("ScyllaDB", "1", "test", ["dc1"]);
+    public ServerInfo Server { get; set; } = new("ScyllaDB", "1", "test", ["dc1"]);
     public SchemaSnapshot Schema { get; set; } = schema;
     /// <summary>Whole rows by table name, in the order of the table's columns.</summary>
     public Dictionary<string, object?[][]> Rows { get; } = [];

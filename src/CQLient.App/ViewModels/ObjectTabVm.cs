@@ -106,7 +106,9 @@ public sealed class IndexTabVm(MainVm main, ConnectionVm connection, string keys
     protected override bool ReadSchema()
     {
         if (Connection.Schema.Index(Keyspace, Name) is not { } index) return false;
-        Details = [new("Target", index.Target), new("Kind", index.Kind.ToLowerInvariant())];
+        Details = [new("Target", index.Target), new("Kind", index.Kind.ToLowerInvariant()),
+            .. index.Options.Where(o => o.Key is not ("target" or "index_version")).OrderBy(o => o.Key != "class_name").ThenBy(o => o.Key)
+                .Select(o => new ObjectDetail(o.Key == "class_name" ? "Class" : o.Key, o.Value))];
         Links = Connection.Schema.Table(Keyspace, index.Table) is { } table ? [LinkTo(table, "")] : [];
         return true;
     }

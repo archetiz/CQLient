@@ -14,10 +14,18 @@ namespace CQLient.App.ViewModels;
 public sealed partial class FilterVm(IReadOnlyList<ColumnInfo> columns) : ObservableObject
 {
     public IReadOnlyList<ColumnInfo> Columns { get; } = columns;
-    public static IReadOnlyList<string> Operators => Filter.Operators;
+    [ObservableProperty] private IReadOnlyList<string> _operators = Filter.OperatorsFor(columns[0].Type);
     [ObservableProperty] private ColumnInfo _column = columns[0];
-    [ObservableProperty] private string _operator = "=";
+    [ObservableProperty] private string _operator = Filter.OperatorsFor(columns[0].Type)[0];
     [ObservableProperty] private string _value = "";
+
+    partial void OnColumnChanged(ColumnInfo value)
+    {
+        var operators = Filter.OperatorsFor(value.Type);
+        if (ReferenceEquals(operators, Operators)) return;
+        Operators = operators;
+        Operator = operators[0];
+    }
 }
 
 public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
@@ -52,7 +60,7 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
             _generated = saved.IsFilterQuery ? _executed : "";
         }
         foreach (var filter in saved.Filters)
-            if (table.Column(filter.Column) is { } column && FilterVm.Operators.Contains(filter.Operator))
+            if (table.Column(filter.Column) is { } column && Filter.OperatorsFor(column.Type).Contains(filter.Operator))
                 Filters.Add(new FilterVm(table.Columns) { Column = column, Operator = filter.Operator, Value = filter.Value });
         SyncLimit();
         Limit = saved.Limit; // may have been typed but not applied yet
@@ -172,6 +180,10 @@ public sealed partial class TableTabVm : TabVm, IGridHost, ICqlEditorHost
         try
         {
             filters = Filters.Select(f => new Filter(f.Column, f.Operator, f.Value)).ToArray();
+            var search = filters.Any(f => f.IsNearest);
+            if (search && Limit > SelectBuilder.MaxNearest) throw new FormatException($"ANN OF finds at most {SelectBuilder.MaxNearest:N0} rows. Lower the limit.");
+            if (SelectBuilder.NearestBlocker(Table, filters) is { } reason) throw new FormatException(reason);
+            if (search) Limit ??= SelectBuilder.DefaultNearest;
             foreach (var (f, i) in filters.Select((f, i) => (f, i)))
                 try { f.ToCql(); }
                 catch (FormatException e) { throw new FormatException($"Filter {i + 1} ({f.Column.Name}): {e.Message}"); }

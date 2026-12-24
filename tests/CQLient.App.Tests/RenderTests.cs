@@ -133,6 +133,25 @@ public class RenderTests
             new ConfirmVm("Drop table orders?", "The table and all of its data will be deleted. This cannot be undone.", "Drop") { RequiredText = "orders", Detail = "DROP TABLE shop.orders;", IsDanger = true },
             new ReviewVm(["A;", "B;"], () => Task.FromResult(true), "BEGIN BATCH\nA;\nB;\nAPPLY BATCH;"), new ValueVm("tags", "{\n  \"a\": 1\n}", w.Dialogs)
         ];
+        TableInfo docs = new(w.Keyspace, "docs", [new("id", CqlType.Of("int"), ColumnKind.PartitionKey), new("e", CqlType.Parse("vector<float, 3>"), ColumnKind.Regular), new("lang", CqlType.Of("text"), ColumnKind.Regular)]);
+        async Task ShowIndex(string version, string column, IndexType type, string name)
+        {
+            w.Server.Server = new(version.StartsWith('5') ? "Cassandra" : "ScyllaDB", version, "test", ["dc1"]);
+            var vm = new IndexDialogVm(w.Connection, docs) { Column = docs.Column(column)! };
+            var window = new DialogWindow { DataContext = vm };
+            window.Show();
+            if (vm.HasTypes) vm.Type = type;
+            await Capture(window, name);
+            Assert.Equal(type, vm.Type);
+            // The lists follow the column without the boxes losing their choice.
+            vm.Column = docs.Column(column == "e" ? "lang" : "e")!;
+            await InteractionTests.Settle();
+            Assert.NotNull(vm.Type);
+            Assert.NotNull(vm.Target);
+            window.Close();
+        }
+        await ShowIndex("5.0.9", "lang", IndexType.Sai, "dialog-index-text");
+        await ShowIndex("2026.4.2", "e", IndexType.Vector, "dialog-index-vector");
         foreach (var vm in dialogs)
         {
             var window = new DialogWindow { DataContext = vm };
